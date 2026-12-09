@@ -5,7 +5,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
-import { captureSave, insertionPhase, runCase } from './live-site-evidence.mjs';
+import { captureSave, insertionPhase, pngInfo, runCase } from './live-site-evidence.mjs';
 
 const sites = [
   ['control', 'https://www.iana.org/help/example-domains', 'main h1'],
@@ -128,8 +128,7 @@ async function collect([id, url, selector]) {
       const png = path.join(out, `${id}.png`);
       await download.saveAs(png);
       const bytes = await readFile(png);
-      if (bytes.toString('hex', 0, 8) !== '89504e470d0a1a0a') throw new Error('Invalid PNG signature');
-      row.png = { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20), bytes: bytes.length };
+      return pngInfo(bytes, popup);
     });
   });
 }

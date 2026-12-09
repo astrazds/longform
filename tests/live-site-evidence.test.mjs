@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import test from 'node:test';
-import { captureSave, insertionPhase, runCase } from '../scripts/live-site-evidence.mjs';
+import { captureSave, insertionPhase, pngInfo, runCase } from '../scripts/live-site-evidence.mjs';
 
 function popup({ message = 'Download started.', deliver = true, terminal = true } = {}) {
   const p = new EventEmitter();
@@ -66,6 +66,30 @@ test('a missed insertion does not become a reviewed capture', async () => {
   const row = before();
   await captureSave(row, popup(), async (r) => { await restored(r); r.trigger = 'not-exercised'; }, async () => {}, quick);
   assert.equal(row.outcome, 'not-exercised');
+});
+
+test('a stalled artifact is cancelled and the case finishes', async () => {
+  const row = before(), p = popup({ deliver: false });
+  let cancelled = false;
+  p.waitForEvent = async () => p.emit('download', { cancel: async () => { cancelled = true; } });
+  await captureSave(row, p, restored, async () => new Promise(() => {}), { ...quick, saveMs: 5 });
+  assert.equal(row.outcome, 'failed');
+  assert.deepEqual(row.failures, ['artifact-timeout']);
+  assert.equal(cancelled, true);
+  assert.equal(row.downloads, 1);
+});
+
+test('proven invalid PNGs fail; an inability to read the file is a driver error', async () => {
+  for (const corrupt of [true, false]) {
+    const row = before(), p = popup();
+    await captureSave(row, p, restored, async () => {
+      if (!corrupt) throw new Error('EACCES');
+      return pngInfo(Buffer.from('not a PNG'), p);
+    }, quick);
+    assert.equal(row.outcome, corrupt ? 'failed' : 'driver-error');
+    assert.equal(row.failures.includes('invalid-png'), corrupt);
+    if (!corrupt) assert.match(row.evidenceErrors[0], /EACCES/);
+  }
 });
 
 test('site setup and teardown failures preserve rows and allow the next site to run', async () => {

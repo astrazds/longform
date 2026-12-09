@@ -25,7 +25,27 @@ export function insertionPhase({ clickedAt, phases }, insertedAt) {
   ))?.label ?? null;
 }
 
-export async function captureSave(row, popup, readAfter, saveFirst, { graceMs = 1000 } = {}) {
+export async function pngInfo(bytes, popup) {
+  if (bytes.length < 33 || bytes.toString('hex', 0, 8) !== '89504e470d0a1a0a'
+      || bytes.readUInt32BE(8) !== 13 || bytes.toString('ascii', 12, 16) !== 'IHDR'
+      || bytes.toString('ascii', bytes.length - 8, bytes.length - 4) !== 'IEND') return null;
+  const size = await popup.evaluate(async (encoded) => {
+    const blob = new Blob([Uint8Array.fromBase64(encoded)], { type: 'image/png' });
+    try {
+      const image = await createImageBitmap(blob);
+      const size = { width: image.width, height: image.height };
+      image.close();
+      return size;
+    } catch (error) {
+      if (error.name === 'InvalidStateError') return null;
+      throw error;
+    }
+  }, bytes.toString('base64'));
+  if (!size || size.width !== bytes.readUInt32BE(16) || size.height !== bytes.readUInt32BE(20)) return null;
+  return { ...size, bytes: bytes.length };
+}
+
+export async function captureSave(row, popup, readAfter, saveFirst, { graceMs = 1000, saveMs = 15000 } = {}) {
   const downloads = [];
   const remember = (download) => downloads.push(download);
   popup.on('download', remember);
@@ -61,7 +81,20 @@ export async function captureSave(row, popup, readAfter, saveFirst, { graceMs = 
   }
   await sample('after capture', () => readAfter(row, sample));
   await delay(graceMs);
-  if (downloads.length) await sample('PNG', () => saveFirst(downloads[0]));
+  if (downloads.length) await sample('PNG', async () => {
+    const expired = Symbol('save deadline');
+    let timer;
+    try {
+      const png = await Promise.race([saveFirst(downloads[0]), new Promise((resolve) => {
+        timer = setTimeout(() => resolve(expired), saveMs);
+      })]);
+      if (png === expired) {
+        row.failures.push('artifact-timeout');
+        void downloads[0].cancel().catch(() => {});
+      } else if (png === null) row.failures.push('invalid-png');
+      else row.png = png;
+    } finally { clearTimeout(timer); }
+  });
   await sample('close popup', () => popup.close());
   popup.off('download', remember);
   row.downloads = downloads.length;

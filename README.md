@@ -95,6 +95,7 @@ Further documentation:
 - [Architecture](docs/architecture.md) describes module ownership, capture
   delivery, and lifecycle contracts.
 - [Product](docs/product.md) describes the current user flows and boundaries.
+- [Screenshot testing rubric](docs/screenshot-rubric.md) runs Longform against 12 public sites and explains how to grade the downloaded PNGs.
 - [Design](docs/design.md) describes the popup, landing page, and visual rules.
 - [Web Store listing draft](webstore/listing.md) contains submission copy and
   manual verification instructions.

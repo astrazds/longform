@@ -5,6 +5,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { captureSave, insertionPhase, runCase } from './live-site-evidence.mjs';
 
 const sites = [
   ['control', 'https://www.iana.org/help/example-domains', 'main h1'],
@@ -37,15 +38,15 @@ function metrics() {
     height: Math.max(el.scrollHeight, innerHeight), dpr: devicePixelRatio };
 }
 async function collect([id, url, selector]) {
-  const row = { id, url, outcome: 'setup-error' };
-  const profile = await mkdtemp(path.join(tmpdir(), 'longform-live-'));
-  let context, attached;
-  try {
-    context = await chromium.launchPersistentContext(profile, {
+  return runCase(id, url, async (row, defer) => {
+    const profile = await mkdtemp(path.join(tmpdir(), 'longform-live-'));
+    defer('profile', () => rm(profile, { recursive: true, force: true, maxRetries: 5 }));
+    const context = await chromium.launchPersistentContext(profile, {
       executablePath: chromium.executablePath(), headless: true, viewport, deviceScaleFactor: 1,
       args: ['--enable-unsafe-extension-debugging', '--remote-debugging-port=0',
         `--disable-extensions-except=${root}`, `--load-extension=${root}`],
     });
+    defer('browser', () => context.close());
     row.browser = context.browser().version();
     const cdp = await context.browser().newBrowserCDPSession();
     const page = context.pages()[0];
@@ -67,10 +68,6 @@ async function collect([id, url, selector]) {
     row.before = await page.evaluate(metrics);
     const itemSelector = { insertion: '.redbox', endless: '.jscroll-added', append: '.quote' }[id];
     if (itemSelector) row.itemsBefore = await page.locator(itemSelector).count();
-    if (id === 'insertion' && !settled) {
-      await page.locator(selector).click();
-      await delay(650);
-    }
     row.outcome = 'driver-error';
     const { extensions } = await cdp.send('Extensions.getExtensions');
     const ext = extensions.find((e) => e.name === 'Longform');
@@ -83,49 +80,60 @@ async function collect([id, url, selector]) {
       await delay(50);
     }
     const [port] = (await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8')).split('\n');
-    attached = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+    const attached = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+    defer('popup connection', () => attached.close());
     const popup = attached.contexts()[0].pages().find((p) => p.url() === popupUrl);
-    const downloads = [];
-    popup.on('download', (d) => downloads.push(d));
-    const start = Date.now();
-    if (itemSelector) row.itemsAtSave = await page.locator(itemSelector).count();
-    await popup.locator('#screenshotBtn').click({ timeout: 10000 });
-    await popup.waitForFunction(() => {
-      const s = document.querySelector('#status');
-      return s.textContent === 'Download started.' || s.classList.contains('error');
-    }, null, { timeout: 135000 });
-    row.elapsedMs = Date.now() - start;
-    row.message = await popup.locator('#status').textContent();
-    if (row.message === 'Download started.' && !downloads.length) await popup.waitForEvent('download', { timeout: 10000 });
-    row.after = await page.evaluate(metrics);
-    if (itemSelector) row.itemsAtEnd = await page.locator(itemSelector).count();
-    row.downloads = downloads.length;
-    if (row.downloads) {
+    let insertion, trace;
+    if (id === 'insertion' && !settled) {
+      await popup.locator('#screenshotBtn').click({ trial: true, timeout: 10000 });
+      trace = await popup.evaluateHandle(() => {
+        const state = { clickedAt: null, phases: [] };
+        const now = () => performance.timeOrigin + performance.now();
+        document.querySelector('#screenshotBtn').addEventListener('click', () => { state.clickedAt = now(); }, { capture: true, once: true });
+        const progress = document.querySelector('#progress');
+        new MutationObserver(() => {
+          const label = progress.getAttribute('aria-label');
+          if (label !== state.phases.at(-1)?.label) state.phases.push({ at: now(), label });
+        }).observe(progress, { attributes: true, attributeFilter: ['aria-label'] });
+        return state;
+      });
+      insertion = await page.evaluateHandle((button) => {
+        const state = { insertedAt: null };
+        const watcher = new MutationObserver(() => {
+          if (!document.querySelector('.redbox')) return;
+          state.insertedAt = performance.timeOrigin + performance.now();
+          watcher.disconnect();
+        });
+        watcher.observe(document.body, { childList: true, subtree: true });
+        document.querySelector(button).click();
+        return state;
+      }, selector);
+      await delay(365);
+    }
+    if (itemSelector) row.itemsBeforeClick = await page.locator(itemSelector).count();
+    await captureSave(row, popup, async (result, sample) => {
+      await sample('scroll', async () => { result.after = await page.evaluate(metrics); });
+      if (itemSelector) await sample('items', async () => { result.itemsAtEnd = await page.locator(itemSelector).count(); });
+      if (insertion) await sample('insertion', async () => {
+        result.timing = { ...await trace.jsonValue(), ...await insertion.jsonValue() };
+        result.insertionPhase = insertionPhase(result.timing, result.timing.insertedAt);
+        result.trigger = result.insertionPhase ? 'exercised' : 'not-exercised';
+      });
+      await sample('viewport', () => page.screenshot({ path: path.join(out, `${id}-after.png`), timeout: 10000 }));
+    }, async (download) => {
       const png = path.join(out, `${id}.png`);
-      await downloads[0].saveAs(png);
+      await download.saveAs(png);
       const bytes = await readFile(png);
       if (bytes.toString('hex', 0, 8) !== '89504e470d0a1a0a') throw new Error('Invalid PNG signature');
       row.png = { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20), bytes: bytes.length };
-    }
-    row.outcome = row.message === 'Download started.' ? 'review-png' : 'review-refusal';
-    if (row.downloads !== Number(row.outcome === 'review-png') ||
-        Math.abs(row.before.x - row.after.x) > 1 || Math.abs(row.before.y - row.after.y) > 1) row.outcome = 'failed';
-    await page.screenshot({ path: path.join(out, `${id}-after.png`), timeout: 10000 });
-  } catch (error) {
-    if (row.outcome.startsWith('review-')) row.outcome = 'driver-error';
-    row.error = error.message;
-  } finally {
-    await attached?.close();
-    await context?.close();
-    await rm(profile, { recursive: true, force: true, maxRetries: 5 });
-  }
-  return row;
+    });
+  });
 }
 for (const site of sites.filter(([id]) => !ids.length || ids.includes(id))) {
   const row = await collect(site);
   results.push(row);
   await writeFile(path.join(out, 'report.json'), JSON.stringify({ started, revision, modified, viewport, settled, results }, null, 2));
-  console.log(row.id, row.outcome, row.message || row.error);
+  console.log(row.id, row.outcome, row.message || row.error, ...(row.failures || []), ...(row.cleanupErrors || []));
 }
 console.log(out);
-if (results.some((r) => !r.outcome.startsWith('review-'))) process.exitCode = 1;
+if (results.some((r) => !r.outcome.startsWith('review-') || r.cleanupErrors?.length)) process.exitCode = 1;

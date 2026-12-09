@@ -108,7 +108,11 @@ async function collect([id, url, selector]) {
         document.querySelector(button).click();
         return state;
       }, selector);
-      await delay(365);
+      row.insertionDelayMs = Number(process.env.LONGFORM_INSERTION_DELAY_MS ?? 525);
+      if (!Number.isInteger(row.insertionDelayMs) || row.insertionDelayMs < 0 || row.insertionDelayMs > 2000) {
+        throw new Error('LONGFORM_INSERTION_DELAY_MS must be an integer from 0 to 2000');
+      }
+      await delay(row.insertionDelayMs);
     }
     if (itemSelector) row.itemsBeforeClick = await page.locator(itemSelector).count();
     await captureSave(row, popup, async (result, sample) => {

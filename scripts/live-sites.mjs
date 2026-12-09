@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -48,7 +48,7 @@ async function collect([id, url, selector]) {
     });
     defer('browser', () => context.close());
     row.browser = context.browser().version();
-    const cdp = await context.browser().newBrowserCDPSession();
+    const cdp = await bounded(() => context.browser().newBrowserCDPSession());
     const page = context.pages()[0];
     await openSite(row, page, selector);
     await bounded(() => page.evaluate(() => scrollTo({ top: 160, behavior: 'instant' })));
@@ -63,20 +63,25 @@ async function collect([id, url, selector]) {
     row.before = await bounded(() => page.evaluate(metrics));
     const itemSelector = { insertion: '.redbox', endless: '.jscroll-added', append: '.quote' }[id];
     if (itemSelector) row.itemsBefore = await bounded(() => page.locator(itemSelector).count());
-    const { extensions } = await cdp.send('Extensions.getExtensions');
+    const send = (method, params, timeoutMs) => bounded(() => cdp.send(method, params), timeoutMs);
+    const { extensions } = await send('Extensions.getExtensions');
     const ext = extensions.find((e) => e.name === 'Longform');
-    const { targetInfos } = await cdp.send('Target.getTargets', { filter: [{ type: 'tab' }] });
-    await cdp.send('Extensions.triggerAction', { id: ext.id, targetId: targetInfos.find((t) => t.url === page.url()).targetId });
+    if (!ext) throw new Error('Longform did not load');
+    const { targetInfos } = await send('Target.getTargets', { filter: [{ type: 'tab' }] });
+    const tab = targetInfos.find((t) => t.url === page.url());
+    if (!tab) throw new Error('The active page no longer matches a browser tab');
+    await send('Extensions.triggerAction', { id: ext.id, targetId: tab.targetId });
     const popupUrl = `chrome-extension://${ext.id}/popup.html`;
     const deadline = Date.now() + 10000;
-    while (!(await cdp.send('Target.getTargets')).targetInfos.some((t) => t.url === popupUrl)) {
+    while (!(await send('Target.getTargets', {}, Math.max(1, deadline - Date.now()))).targetInfos.some((t) => t.url === popupUrl)) {
       if (Date.now() >= deadline) throw new Error('Toolbar popup did not open');
       await delay(50);
     }
     const [port] = (await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8')).split('\n');
-    const attached = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+    const attached = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 10000 });
     defer('popup connection', () => attached.close());
     const popup = attached.contexts()[0].pages().find((p) => p.url() === popupUrl);
+    if (!popup) throw new Error('Toolbar popup disappeared before attachment');
     let insertion, trace;
     if (id === 'insertion' && !settled) {
       await popup.locator('#screenshotBtn').click({ trial: true, timeout: 10000 });
@@ -133,7 +138,9 @@ async function collect([id, url, selector]) {
 for (const site of sites.filter(([id]) => !ids.length || ids.includes(id))) {
   const row = await collect(site);
   results.push(row);
-  await writeFile(path.join(out, 'report.json'), JSON.stringify({ started, revision, modified, viewport, settled, results }, null, 2));
+  const report = path.join(out, 'report.json');
+  await writeFile(`${report}.tmp`, JSON.stringify({ started, revision, modified, viewport, settled, results }, null, 2));
+  await rename(`${report}.tmp`, report);
   console.log(row.id, row.outcome, row.message || row.error, ...(row.failures || []), ...(row.cleanupErrors || []));
 }
 console.log(out);

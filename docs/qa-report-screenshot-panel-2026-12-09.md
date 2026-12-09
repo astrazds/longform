@@ -1,6 +1,6 @@
 # First live screenshot panel · 2026-12-09
 
-**9 of 12 sites downloaded one PNG; 3 declined to capture.** All 12 returned to their starting root scroll coordinates. MDN and Scrollama are repeatable compatibility gaps on finite pages. The endless feed stopped safely rather than delivering a misleading “full” image.
+**First-run rubric tally: 0 full passes, 1 observed boundary (endless), 2 finite-page compatibility failures (MDN and Scrollama), 9 unverified.** The nine delivered images are not nine passes: each still needs some manual acceptance or repeat coverage. The initial runner observed one download for each of those nine and none for the three refusals, but stopped counting before teardown. All 12 returned to their starting root scroll coordinates.
 
 Windows, Chromium 151.0.7922.34, Longform 1.3.5 at `b64fa92`, 1280 × 800, DPR 1. The [rubric](screenshot-rubric.md) describes the fresh-profile procedure. This is a desktop baseline, **not release sign-off**: not every seam, post-capture interaction, Cancel path or display density was reviewed.
 
@@ -15,10 +15,16 @@ Windows, Chromium 151.0.7922.34, Longform 1.3.5 at `b64fa92`, 1280 × 800, DPR 1
 | Leaflet tutorial | 1280 × 6816. Visible embedded maps rendered with tiles; article reached the final section and footer. |
 | DataTables | 1280 × 2075. Visible rows 1–5, code example and outer footer captured; not the entire virtual dataset. |
 | Scrollama | No file. “This page kept changing” after 3.1 s. Same result after a three-second wait before Save. |
-| Finite quote feed | Grew from **10 to 100 quotes** during Save. The 15,971-pixel PNG includes the final George R.R. Martin quote and footer, also reached by scrolling a separate tab to the end. Interior quote-by-quote ordering not verified. |
+| Finite quote feed | Counted **10 quotes before the click and 100 at completion**. The 15,971-pixel PNG includes the final George R.R. Martin quote and footer, also reached by scrolling a separate tab to the end. The independent reference PNG was 16,002 px tall (31 px taller); another reference measured 15,980 px. These different renders do not establish whether content is missing. Full coverage and interior quote ordering are unverified. |
 | Endless paragraphs | Grew from **2 to 50 blocks** during Save. Size-limit message after 27 s, zero downloads, starting scroll restored. Boundary result, not a successful full-feed capture. |
-| Delayed insertion | Zero boxes just before Save, one at completion. PNG shows one intact red box and both controls. A second capture begun **after** insertion produced a byte-identical PNG. |
+| Delayed insertion | The PNG shows one intact red box and both controls; a capture begun after insertion was byte-identical. The original count preceded Playwright's click auto-wait. That run did **not** establish whether the box appeared during capture. |
 
 Local evidence: `artifacts/live-sites/2026-12-09T05-37-41-777Z/` (complete panel, viewport references, actual downloads and independent reference comparisons); `artifacts/live-sites/2026-12-09T05-40-39-481Z/` (delayed-start retries). `mise run test:browser` also passed. Its deterministic fixtures did not predict the two live finite-page refusals; keep those cases in the panel.
 
 QA tooling preflight (WSL): `gstack: ok 1.109.2.0 for=qa (pins: skipped (no project))`. The extension captures themselves ran in native Windows Chromium with the repository's pinned Node version.
+
+## Verification after runner fixes
+
+The first instrumented panel (`artifacts/live-sites/2026-12-09T06-04-34-118Z/`) again produced nine downloads and three refusals. The red box arrived **637 ms after Save, during validation**. Despite producing a PNG, this attempt was correctly marked `not-exercised` and the panel returned nonzero.
+
+A cold insertion rerun (`2026-12-09T06-07-53-966Z`) observed the box **455 ms after the actual Save click**, inside “Capturing section 0 of 1…”. Its downloaded PNG shows one complete red box and both controls. A deliberately early insertion (`2026-12-09T06-08-01-091Z`, delay 1250 ms) arrived **260 ms before Save** and was correctly marked `not-exercised`. These are separate attempts, not replacements for the misses.

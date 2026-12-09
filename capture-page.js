@@ -58,6 +58,61 @@
 
   const codedError = (code) => Object.assign(new Error(code), { code });
 
+  function hiddenCurrentLink(record) {
+    const link = record.target;
+    if (record.type !== 'attributes' || record.attributeName !== 'aria-current'
+        || !(link instanceof HTMLAnchorElement)
+        || !link.matches(':is(nav, aside, [role="navigation"]) a[href^="#"]')
+        || link.childElementCount || link.hasAttribute('style') || link.matches(':popover-open, :fullscreen')) return false;
+    const style = window.getComputedStyle(link);
+    if (style.visibility !== 'hidden' || style.display.includes('list-item') || style.cssFloat !== 'none'
+        || document.getSelection()?.containsNode(link, true)) return false;
+    return ['::before', '::after'].every((pseudo) =>
+      ['none', 'normal'].includes(window.getComputedStyle(link, pseudo).content))
+      && ['::first-line', '::first-letter'].every((pseudo) => window.getComputedStyle(link, pseudo).visibility === 'hidden');
+  }
+
+  // Other pseudo-elements can paint outside a hidden link, e.g. ::scroll-marker.
+  // The leaf check above excludes generated content, list markers and top-layer backdrops.
+  const plainLinkPseudos = new Set(['before', 'after', 'first-line', 'first-letter', 'marker', 'backdrop', 'selection',
+    'part', 'slotted', 'placeholder', '-webkit-details-marker', '-webkit-scrollbar']);
+
+  // Accept only a current-state test on the rule's subject. A trailing :is()
+  // of ordinary type/class selectors still selects that same element. Refuse
+  // relational selectors, pseudo-elements, layout properties and unknown CSS.
+  function currentLinkPaintOnly(rule) {
+    const css = rule.cssText;
+    if (rule.type === CSSRule.IMPORT_RULE || /\\[a-z0-9_-]|\b(?:attr|style|paint)\(/i.test(css)) return false;
+    for (const [, pseudo] of css.matchAll(/::([\w-]+)/g)) {
+      if (!plainLinkPseudos.has(pseudo.toLowerCase())) return false;
+    }
+    if (!/aria-current/i.test(css)) return true;
+    if (rule.type !== CSSRule.STYLE_RULE || rule.cssRules.length
+        || /aria-current/i.test(rule.style.cssText)) return false;
+    const subject = rule.selectorText.replace(/:is\([.\w -]+\)$/i, '');
+    const condition = /(?:\[aria-current(?:="[\w-]+")?\]|:not\(\[aria-current(?:="[\w-]+")?\]\))$/i.exec(subject);
+    if (!condition || /aria-current|::/i.test(subject.slice(0, condition.index))) return false;
+    return Array.from(rule.style).every((name) => ['color', 'background-color', 'box-shadow'].includes(name));
+  }
+
+  function currentLinkStylesSafe() {
+    const roots = [document];
+    const checked = new Set();
+    for (const root of roots) {
+      for (const sheet of [...root.styleSheets, ...root.adoptedStyleSheets]) {
+        if (checked.has(sheet)) continue;
+        checked.add(sheet);
+        if (!Array.from(sheet.cssRules).every(currentLinkPaintOnly)) return false;
+      }
+      // Shadow host-context and slotted selectors can depend on the outer document.
+      for (const element of root.querySelectorAll('*')) {
+        const shadow = element instanceof HTMLElement && chrome.dom.openOrClosedShadowRoot(element);
+        if (shadow) roots.push(shadow);
+      }
+    }
+    return true;
+  }
+
   /**
    * @typedef {{pageWidth: number, pageHeight: number, viewportWidth: number,
    *   viewportHeight: number, pixelRatio: number, scrollX: number, scrollY: number,
@@ -87,7 +142,13 @@
       ctx.checkpoint(attempt);
       owner.verifyPreparation();
     };
-    const changed = (records) => { if (!disposed && records.length) generation++; };
+    const changed = (records) => {
+      if (disposed || !records.length) return;
+      try {
+        if (records.every(hiddenCurrentLink) && currentLinkStylesSafe()) return;
+      } catch { /* Unsupported selectors and opaque stylesheets leave the effect unknown. */ }
+      generation++;
+    };
     const mutations = new MutationObserver(changed);
     mutations.observe(document.documentElement, {
       subtree: true, childList: true, characterData: true, attributes: true,

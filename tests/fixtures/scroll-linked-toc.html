@@ -8,13 +8,36 @@
   :is(nav a):hover:not([aria-current="true"]) { color: red; }
   [aria-current="true"]:is(nav a) { background-color: blue; box-shadow: -2px 0 0 red; }
 </style>
-<nav><a href="#article">Article</a></nav>
+<nav><svg width="10" height="10" aria-hidden="true"></svg><a href="#article">Article</a></nav>
 <main id="article">Article text</main>
 <script>
-  const link = document.querySelector('nav a');
   const scenario = location.search.slice(1);
+  const navigation = document.querySelector('nav');
+  if (scenario === 'carousel') {
+    document.styleSheets[0].insertRule('nav { width:250px; height:100px; overflow:auto; scroll-marker-group:after; }');
+    document.styleSheets[0].insertRule('nav::scroll-marker-group { display:flex; }');
+    document.styleSheets[0].insertRule('nav a { display:block; color:red; }');
+    document.styleSheets[0].insertRule('nav a[aria-current] { color:blue; }');
+    document.styleSheets[0].insertRule('nav a::scroll-marker { visibility:visible; content:"Marker"; color:inherit; }');
+    navigation.insertAdjacentHTML('beforeend', '<div style="height:500px"></div>');
+  }
+  if (scenario === 'svg') {
+    navigation.innerHTML = '<svg width="400" height="70"><text y="30"><a href="#article" visibility="hidden" font-family="attr(aria-current type(&lt;custom-ident>), monospace)">iiiiiiiiii</a><tspan visibility="visible">Visible text</tspan></text></svg>';
+  }
+  const link = navigation.querySelector('a');
   if (scenario === 'article-style') {
     document.styleSheets[0].insertRule('body:has(nav a[aria-current]) main { color: red; }');
+  }
+  if (scenario === 'shadow-layout') {
+    document.documentElement.style.overflowAnchor = 'none';
+    document.body.style.cssText = 'height:2100px; display:flex; flex-direction:column';
+    document.querySelector('main').style.flex = '1';
+    navigation.style.position = 'sticky';
+    const shadow = navigation.attachShadow({ mode: 'closed' });
+    shadow.innerHTML = '<slot></slot>';
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync('::slotted(a[aria-current]) { display: block; height: 40px; }');
+    shadow.adoptedStyleSheets = [sheet];
   }
   if (scenario === 'visible') document.querySelector('nav').style.position = 'static';
   addEventListener('scroll', () => {

@@ -217,7 +217,7 @@ export async function runReliabilityChecks({ browserContext, serviceWorker, base
     });
   }
 
-  for (const variant of ['hidden', 'visible', 'article-style', 'article-edit']) {
+  for (const variant of ['hidden', 'visible', 'article-style', 'article-edit', 'shadow-layout', 'carousel', 'svg']) {
     await scenario(`scroll-linked-toc-${variant}`, async () => {
       const test = await setup(`scroll-linked-toc.html?${variant}`);
       try {

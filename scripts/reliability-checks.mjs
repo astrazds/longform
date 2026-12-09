@@ -217,6 +217,27 @@ export async function runReliabilityChecks({ browserContext, serviceWorker, base
     });
   }
 
+  for (const variant of ['hidden', 'visible', 'article-style', 'article-edit', 'shadow-layout', 'carousel', 'svg']) {
+    await scenario(`scroll-linked-toc-${variant}`, async () => {
+      const test = await setup(`scroll-linked-toc.html?${variant}`);
+      try {
+        await test.start();
+        const state = await test.wait();
+        if (variant === 'hidden') {
+          assert.equal(state.phase, 'ready-to-deliver', JSON.stringify(state));
+          const { width, height, interiorMissingPixels } = await pixels(test.clientPage);
+          assert.ok(width > 0 && height >= 2100);
+          assert.ok(interiorMissingPixels < 1000, 'only article text interrupts the green background');
+        } else {
+          assert.equal(state.errorCode, 'unstable-page', JSON.stringify(state));
+          assert.equal(state.attempt, 2);
+        }
+        await restored(test);
+        return { phase: state.phase, attempt: state.attempt };
+      } finally { await test.close(); }
+    });
+  }
+
   for (const [name, viewportWidth, viewportHeight, outputWidth] of [
     ['normal-window', 1621, 1378, 2432],
     ['maximized-4k', 2560, 1392, 3840],

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import test from 'node:test';
-import { captureSave, insertionPhase, pngInfo, runCase } from '../scripts/live-site-evidence.mjs';
+import { captureSave, insertionPhase, openSite, pngInfo, runCase } from '../scripts/live-site-evidence.mjs';
 
 const completed = { failure: async () => null };
 function popup({ message = 'Download started.', deliver = true, terminal = true, download = completed } = {}) {
@@ -43,6 +43,46 @@ test('second download during artifact saving fails the case', async () => {
   } }, quick);
   assert.equal(row.downloads, 2);
   assert.equal(row.outcome, 'failed');
+});
+
+test('a duplicate is a failure even if the status read fails; a single download is inconclusive', async () => {
+  for (const count of [1, 2]) {
+    const p = popup(), row = before();
+    const locator = p.locator;
+    p.locator = (selector) => selector === '#status' ? {
+      textContent: async () => { throw new Error('status unavailable'); },
+    } : locator(selector);
+    await captureSave(row, p, { ...evidence, save: async () => {
+      if (count === 2) p.emit('download', completed);
+      return 'demo.png';
+    } }, quick);
+    assert.equal(row.downloads, count);
+    assert.deepEqual(row.failures, count === 2 ? ['download-count'] : []);
+    assert.equal(row.outcome, count === 2 ? 'failed' : 'driver-error');
+    assert.deepEqual(row.evidenceErrors, ['status: status unavailable']);
+  }
+});
+
+test('only navigation and page identification failures are attributed to the site', async () => {
+  const url = 'https://example.org/';
+  for (const stage of ['http', 'selector', 'before-image']) {
+    const status = stage === 'http' ? 503 : 200;
+    const page = {
+      goto: async () => ({ status: () => status, ok: () => status === 200 }),
+      url: () => url,
+      locator: () => ({ first: () => ({ waitFor: async () => {
+        if (stage === 'selector') throw new Error('selector absent');
+      } }) }),
+    };
+    const row = await runCase('control', url, async (result) => {
+      await openSite(result, page, 'main h1');
+      throw new Error('EISDIR writing control-before.png');
+    });
+    assert.equal(row.http, status);
+    assert.equal(row.finalUrl, url);
+    assert.equal(row.outcome, stage === 'before-image' ? 'driver-error' : 'site-unavailable');
+    assert.match(row.error, { http: /HTTP 503/, selector: /selector absent/, 'before-image': /EISDIR/ }[stage]);
+  }
 });
 
 test('unexpected download after refusal during the restoration check is retained', async () => {

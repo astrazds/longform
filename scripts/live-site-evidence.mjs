@@ -28,6 +28,16 @@ export async function runCase(id, url, work) {
   return row;
 }
 
+export async function openSite(row, page, selector) {
+  row.outcome = 'site-unavailable';
+  const response = await page.goto(row.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  row.http = response?.status();
+  row.finalUrl = page.url();
+  if (!response?.ok()) throw new Error(`Navigation HTTP ${row.http}`);
+  await page.locator(selector).first().waitFor({ state: 'attached', timeout: 15000 });
+  row.outcome = 'driver-error';
+}
+
 export function insertionPhase({ clickedAt, phases }, insertedAt) {
   if (!Number.isFinite(clickedAt) || !Number.isFinite(insertedAt) || insertedAt <= clickedAt) return null;
   return phases.find(({ at, label }, i) => (
@@ -125,7 +135,8 @@ export async function captureSave(row, popup, { probes, save, inspect }, {
   await sample('close popup', () => popup.close());
   popup.off('download', remember);
   row.downloads = downloads.length;
-  if (terminal && row.message !== undefined && row.downloads !== Number(success)) row.failures.push('download-count');
+  const countMismatch = terminal && row.message !== undefined && row.downloads !== Number(success);
+  if (row.downloads > 1 || countMismatch) row.failures.push('download-count');
   if (row.after && (Math.abs(row.before.x - row.after.x) > 1 || Math.abs(row.before.y - row.after.y) > 1)) {
     row.failures.push('scroll-not-restored');
   }

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
-import { bounded, captureSave, insertionPhase, pngInfo, runCase } from './live-site-evidence.mjs';
+import { bounded, captureSave, insertionPhase, openSite, pngInfo, runCase } from './live-site-evidence.mjs';
 
 const sites = [
   ['control', 'https://www.iana.org/help/example-domains', 'main h1'],
@@ -50,12 +50,7 @@ async function collect([id, url, selector]) {
     row.browser = context.browser().version();
     const cdp = await context.browser().newBrowserCDPSession();
     const page = context.pages()[0];
-    row.outcome = 'site-unavailable';
-    const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
-    row.http = response?.status();
-    row.finalUrl = page.url();
-    if (!response?.ok()) throw new Error(`Navigation HTTP ${row.http}`);
-    await page.locator(selector).first().waitFor({ state: 'attached', timeout: 15000 });
+    await openSite(row, page, selector);
     await bounded(() => page.evaluate(() => scrollTo({ top: 160, behavior: 'instant' })));
     if (settled) {
       if (id === 'insertion') {
@@ -68,7 +63,6 @@ async function collect([id, url, selector]) {
     row.before = await bounded(() => page.evaluate(metrics));
     const itemSelector = { insertion: '.redbox', endless: '.jscroll-added', append: '.quote' }[id];
     if (itemSelector) row.itemsBefore = await bounded(() => page.locator(itemSelector).count());
-    row.outcome = 'driver-error';
     const { extensions } = await cdp.send('Extensions.getExtensions');
     const ext = extensions.find((e) => e.name === 'Longform');
     const { targetInfos } = await cdp.send('Target.getTargets', { filter: [{ type: 'tab' }] });

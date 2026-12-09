@@ -5,7 +5,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
-import { captureSave, insertionPhase, pngInfo, runCase } from './live-site-evidence.mjs';
+import { bounded, captureSave, insertionPhase, pngInfo, runCase } from './live-site-evidence.mjs';
 
 const sites = [
   ['control', 'https://www.iana.org/help/example-domains', 'main h1'],
@@ -42,7 +42,7 @@ async function collect([id, url, selector]) {
     const profile = await mkdtemp(path.join(tmpdir(), 'longform-live-'));
     defer('profile', () => rm(profile, { recursive: true, force: true, maxRetries: 5 }));
     const context = await chromium.launchPersistentContext(profile, {
-      executablePath: chromium.executablePath(), headless: true, viewport, deviceScaleFactor: 1,
+      executablePath: chromium.executablePath(), headless: true, chromiumSandbox: true, viewport, deviceScaleFactor: 1,
       args: ['--enable-unsafe-extension-debugging', '--remote-debugging-port=0',
         `--disable-extensions-except=${root}`, `--load-extension=${root}`],
     });
@@ -56,7 +56,7 @@ async function collect([id, url, selector]) {
     row.finalUrl = page.url();
     if (!response?.ok()) throw new Error(`Navigation HTTP ${row.http}`);
     await page.locator(selector).first().waitFor({ state: 'attached', timeout: 15000 });
-    await page.evaluate(() => scrollTo({ top: 160, behavior: 'instant' }));
+    await bounded(() => page.evaluate(() => scrollTo({ top: 160, behavior: 'instant' })));
     if (settled) {
       if (id === 'insertion') {
         await page.locator(selector).click();
@@ -65,9 +65,9 @@ async function collect([id, url, selector]) {
       await delay(3000);
     }
     await page.screenshot({ path: path.join(out, `${id}-before.png`), timeout: 10000 });
-    row.before = await page.evaluate(metrics);
+    row.before = await bounded(() => page.evaluate(metrics));
     const itemSelector = { insertion: '.redbox', endless: '.jscroll-added', append: '.quote' }[id];
-    if (itemSelector) row.itemsBefore = await page.locator(itemSelector).count();
+    if (itemSelector) row.itemsBefore = await bounded(() => page.locator(itemSelector).count());
     row.outcome = 'driver-error';
     const { extensions } = await cdp.send('Extensions.getExtensions');
     const ext = extensions.find((e) => e.name === 'Longform');
@@ -86,7 +86,7 @@ async function collect([id, url, selector]) {
     let insertion, trace;
     if (id === 'insertion' && !settled) {
       await popup.locator('#screenshotBtn').click({ trial: true, timeout: 10000 });
-      trace = await popup.evaluateHandle(() => {
+      trace = await bounded(() => popup.evaluateHandle(() => {
         const state = { clickedAt: null, phases: [] };
         const now = () => performance.timeOrigin + performance.now();
         document.querySelector('#screenshotBtn').addEventListener('click', () => { state.clickedAt = now(); }, { capture: true, once: true });
@@ -96,8 +96,8 @@ async function collect([id, url, selector]) {
           if (label !== state.phases.at(-1)?.label) state.phases.push({ at: now(), label });
         }).observe(progress, { attributes: true, attributeFilter: ['aria-label'] });
         return state;
-      });
-      insertion = await page.evaluateHandle((button) => {
+      }));
+      insertion = await bounded(() => page.evaluateHandle((button) => {
         const state = { insertedAt: null };
         const watcher = new MutationObserver(() => {
           if (!document.querySelector('.redbox')) return;
@@ -107,28 +107,32 @@ async function collect([id, url, selector]) {
         watcher.observe(document.body, { childList: true, subtree: true });
         document.querySelector(button).click();
         return state;
-      }, selector);
+      }, selector));
       row.insertionDelayMs = Number(process.env.LONGFORM_INSERTION_DELAY_MS ?? 525);
       if (!Number.isInteger(row.insertionDelayMs) || row.insertionDelayMs < 0 || row.insertionDelayMs > 2000) {
         throw new Error('LONGFORM_INSERTION_DELAY_MS must be an integer from 0 to 2000');
       }
       await delay(row.insertionDelayMs);
     }
-    if (itemSelector) row.itemsBeforeClick = await page.locator(itemSelector).count();
-    await captureSave(row, popup, async (result, sample) => {
-      await sample('scroll', async () => { result.after = await page.evaluate(metrics); });
-      if (itemSelector) await sample('items', async () => { result.itemsAtEnd = await page.locator(itemSelector).count(); });
-      if (insertion) await sample('insertion', async () => {
-        result.timing = { ...await trace.jsonValue(), ...await insertion.jsonValue() };
-        result.insertionPhase = insertionPhase(result.timing, result.timing.insertedAt);
-        result.trigger = result.insertionPhase ? 'exercised' : 'not-exercised';
-      });
-      await sample('viewport', () => page.screenshot({ path: path.join(out, `${id}-after.png`), timeout: 10000 }));
-    }, async (download) => {
-      const png = path.join(out, `${id}.png`);
-      await download.saveAs(png);
-      const bytes = await readFile(png);
-      return pngInfo(bytes, popup);
+    if (itemSelector) row.itemsBeforeClick = await bounded(() => page.locator(itemSelector).count());
+    const probes = {
+      scroll: async () => ({ after: await page.evaluate(metrics) }),
+      viewport: async () => { await page.screenshot({ path: path.join(out, `${id}-after.png`), timeout: 10000 }); },
+    };
+    if (itemSelector) probes.items = async () => ({ itemsAtEnd: await page.locator(itemSelector).count() });
+    if (insertion) probes.insertion = async () => {
+      const timing = { ...await trace.jsonValue(), ...await insertion.jsonValue() };
+      const phase = insertionPhase(timing, timing.insertedAt);
+      return { timing, insertionPhase: phase, trigger: phase ? 'exercised' : 'not-exercised' };
+    };
+    await captureSave(row, popup, {
+      probes,
+      save: async (download) => {
+        const file = `${id}.png`;
+        await download.saveAs(path.join(out, file));
+        return file;
+      },
+      inspect: async (file) => pngInfo(await readFile(path.join(out, file)), popup),
     });
   });
 }

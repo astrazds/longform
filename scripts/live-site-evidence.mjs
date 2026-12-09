@@ -1,5 +1,16 @@
 import { setTimeout as delay } from 'node:timers/promises';
 
+class DeadlineError extends Error {}
+
+export async function bounded(action, ms = 10000) {
+  let timer;
+  try {
+    return await Promise.race([action(), new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new DeadlineError(`timed out after ${ms} ms`)), ms);
+    })]);
+  } finally { clearTimeout(timer); }
+}
+
 export async function runCase(id, url, work) {
   const row = { id, url, outcome: 'setup-error' };
   const cleanup = [];
@@ -9,7 +20,7 @@ export async function runCase(id, url, work) {
     row.error = error.message;
   } finally {
     for (const [name, close] of cleanup.reverse()) {
-      try { await close(); } catch (error) {
+      try { await bounded(close); } catch (error) {
         (row.cleanupErrors ??= []).push(`${name}: ${error.message}`);
       }
     }
@@ -45,13 +56,15 @@ export async function pngInfo(bytes, popup) {
   return { ...size, bytes: bytes.length };
 }
 
-export async function captureSave(row, popup, readAfter, saveFirst, { graceMs = 1000, saveMs = 15000 } = {}) {
+export async function captureSave(row, popup, { probes, save, inspect }, {
+  graceMs = 1000, deliveryMs = 15000, diagnosticMs = 10000, fileMs = 15000,
+} = {}) {
   const downloads = [];
   const remember = (download) => downloads.push(download);
   popup.on('download', remember);
   row.failures = [];
-  const sample = async (label, action) => {
-    try { await action(); } catch (error) {
+  const sample = async (label, action, ms = diagnosticMs) => {
+    try { return await bounded(action, ms); } catch (error) {
       (row.evidenceErrors ??= []).push(`${label}: ${error.message}`);
     }
   };
@@ -71,7 +84,7 @@ export async function captureSave(row, popup, readAfter, saveFirst, { graceMs = 
     else row.error = error.message;
   }
   row.elapsedMs = Date.now() - start;
-  await sample('status', async () => { row.message = await popup.locator('#status').textContent({ timeout: 2000 }); });
+  row.message = await sample('status', () => popup.locator('#status').textContent({ timeout: 2000 }));
   const success = row.message === 'Download started.';
   if (terminal && success && !downloads.length) {
     try { await popup.waitForEvent('download', { timeout: 10000 }); } catch (error) {
@@ -79,22 +92,36 @@ export async function captureSave(row, popup, readAfter, saveFirst, { graceMs = 
       else row.error = error.message;
     }
   }
-  await sample('after capture', () => readAfter(row, sample));
+  for (const [label, probe] of Object.entries(probes)) Object.assign(row, await sample(label, probe));
   await delay(graceMs);
-  if (downloads.length) await sample('PNG', async () => {
-    const expired = Symbol('save deadline');
-    let timer;
+  if (downloads.length) {
+    const first = downloads[0];
     try {
-      const png = await Promise.race([saveFirst(downloads[0]), new Promise((resolve) => {
-        timer = setTimeout(() => resolve(expired), saveMs);
-      })]);
-      if (png === expired) {
+      const reason = await bounded(() => first.failure(), deliveryMs);
+      if (reason !== null) {
+        row.delivery = 'failed';
+        row.downloadError = reason;
+        row.failures.push('download-failed');
+      } else {
+        row.delivery = 'completed';
+        row.savedFile = await sample('save file', () => save(first), fileMs);
+        if (row.savedFile !== undefined) {
+          const png = await sample('inspect PNG', () => inspect(row.savedFile), fileMs);
+          if (png === null) row.failures.push('invalid-png');
+          else if (png !== undefined) row.png = png;
+        }
+      }
+    } catch (error) {
+      if (error instanceof DeadlineError) {
+        row.delivery = 'timed-out';
         row.failures.push('artifact-timeout');
-        void downloads[0].cancel().catch(() => {});
-      } else if (png === null) row.failures.push('invalid-png');
-      else row.png = png;
-    } finally { clearTimeout(timer); }
-  });
+        void first.cancel().catch(() => {});
+      } else {
+        row.delivery = 'unknown';
+        (row.evidenceErrors ??= []).push(`download status: ${error.message}`);
+      }
+    }
+  }
   await sample('close popup', () => popup.close());
   popup.off('download', remember);
   row.downloads = downloads.length;

@@ -3,11 +3,12 @@ import { EventEmitter } from 'node:events';
 import test from 'node:test';
 import { captureSave, insertionPhase, pngInfo, runCase } from '../scripts/live-site-evidence.mjs';
 
-function popup({ message = 'Download started.', deliver = true, terminal = true } = {}) {
+const completed = { failure: async () => null };
+function popup({ message = 'Download started.', deliver = true, terminal = true, download = completed } = {}) {
   const p = new EventEmitter();
   const timeout = () => Object.assign(new Error('timeout'), { name: 'TimeoutError' });
   p.locator = () => ({
-    click: async () => { if (deliver) p.emit('download', {}); },
+    click: async () => { if (deliver) p.emit('download', download); },
     textContent: async () => message,
   });
   p.waitForFunction = async () => { if (!terminal) throw timeout(); };
@@ -17,7 +18,11 @@ function popup({ message = 'Download started.', deliver = true, terminal = true 
 }
 
 const quick = { graceMs: 0 };
-const restored = async (row) => { row.after = { x: 0, y: 160 }; };
+const evidence = {
+  probes: { scroll: async () => ({ after: { x: 0, y: 160 } }) },
+  save: async () => 'demo.png',
+  inspect: async () => ({ width: 1280, height: 800 }),
+};
 const before = () => ({ before: { x: 0, y: 160 } });
 
 test('only mutations inside an observed active capture phase exercise insertion', () => {
@@ -32,7 +37,10 @@ test('only mutations inside an observed active capture phase exercise insertion'
 
 test('second download during artifact saving fails the case', async () => {
   const p = popup(), row = before();
-  await captureSave(row, p, restored, async () => p.emit('download', {}), quick);
+  await captureSave(row, p, { ...evidence, save: async () => {
+    p.emit('download', completed);
+    return 'demo.png';
+  } }, quick);
   assert.equal(row.downloads, 2);
   assert.equal(row.outcome, 'failed');
 });
@@ -40,7 +48,10 @@ test('second download during artifact saving fails the case', async () => {
 test('unexpected download after refusal during the restoration check is retained', async () => {
   const p = popup({ message: 'This page kept changing.', deliver: false }), row = before();
   let saves = 0;
-  await captureSave(row, p, async (r) => { await restored(r); p.emit('download', {}); }, async () => saves++, quick);
+  await captureSave(row, p, { ...evidence,
+    probes: { ...evidence.probes, extra: async () => { p.emit('download', completed); } },
+    save: async () => { saves++; return 'demo.png'; },
+  }, quick);
   assert.equal(row.downloads, 1);
   assert.equal(saves, 1);
   assert.equal(row.outcome, 'failed');
@@ -52,7 +63,7 @@ test('terminal timeout and false download success keep diagnostic evidence', asy
     ['Download started.', true, 'missing-download'],
   ]) {
     const row = before();
-    await captureSave(row, popup({ message, terminal, deliver: false }), restored, assert.fail, quick);
+    await captureSave(row, popup({ message, terminal, deliver: false }), { ...evidence, save: assert.fail }, quick);
     assert.equal(row.outcome, 'failed');
     assert.ok(row.failures.includes(reason));
     assert.equal(row.message, message);
@@ -64,15 +75,19 @@ test('terminal timeout and false download success keep diagnostic evidence', asy
 
 test('a missed insertion does not become a reviewed capture', async () => {
   const row = before();
-  await captureSave(row, popup(), async (r) => { await restored(r); r.trigger = 'not-exercised'; }, async () => {}, quick);
+  await captureSave(row, popup(), { ...evidence,
+    probes: { ...evidence.probes, insertion: async () => ({ trigger: 'not-exercised' }) },
+  }, quick);
   assert.equal(row.outcome, 'not-exercised');
 });
 
 test('a stalled artifact is cancelled and the case finishes', async () => {
   const row = before(), p = popup({ deliver: false });
   let cancelled = false;
-  p.waitForEvent = async () => p.emit('download', { cancel: async () => { cancelled = true; } });
-  await captureSave(row, p, restored, async () => new Promise(() => {}), { ...quick, saveMs: 5 });
+  p.waitForEvent = async () => p.emit('download', {
+    failure: () => new Promise(() => {}), cancel: async () => { cancelled = true; },
+  });
+  await captureSave(row, p, { ...evidence, save: assert.fail }, { ...quick, deliveryMs: 5 });
   assert.equal(row.outcome, 'failed');
   assert.deepEqual(row.failures, ['artifact-timeout']);
   assert.equal(cancelled, true);
@@ -82,13 +97,60 @@ test('a stalled artifact is cancelled and the case finishes', async () => {
 test('proven invalid PNGs fail; an inability to read the file is a driver error', async () => {
   for (const corrupt of [true, false]) {
     const row = before(), p = popup();
-    await captureSave(row, p, restored, async () => {
+    await captureSave(row, p, { ...evidence, inspect: async () => {
       if (!corrupt) throw new Error('EACCES');
       return pngInfo(Buffer.from('not a PNG'), p);
-    }, quick);
+    } }, quick);
     assert.equal(row.outcome, corrupt ? 'failed' : 'driver-error');
     assert.equal(row.failures.includes('invalid-png'), corrupt);
     if (!corrupt) assert.match(row.evidenceErrors[0], /EACCES/);
+  }
+});
+
+test('a frozen restoration probe preserves other evidence and late results cannot change the row', async () => {
+  let resume;
+  const row = before(), p = popup();
+  let closed = false;
+  p.close = async () => { closed = true; };
+  await captureSave(row, p, { ...evidence, probes: {
+    scroll: () => new Promise((r) => { resume = r; }),
+    items: async () => ({ itemsAtEnd: 4 }),
+  } }, { ...quick, diagnosticMs: 5 });
+  assert.equal(closed, true);
+  assert.equal(row.outcome, 'driver-error');
+  assert.match(row.evidenceErrors[0], /scroll: timed out/);
+  assert.equal(row.itemsAtEnd, 4);
+  assert.equal(row.delivery, 'completed');
+  assert.equal(row.png.width, 1280);
+  resume({ after: row.before });
+  await Promise.resolve();
+  assert.equal(row.after, undefined);
+});
+
+test('a browser-confirmed canceled download fails delivery without inspecting a file', async () => {
+  const row = before();
+  await captureSave(row, popup({ download: { failure: async () => 'canceled' } }),
+    { ...evidence, save: assert.fail, inspect: assert.fail }, quick);
+  assert.deepEqual(row.failures, ['download-failed']);
+  assert.equal(row.downloadError, 'canceled');
+  assert.equal(row.delivery, 'failed');
+  assert.equal(row.outcome, 'failed');
+  assert.equal(row.downloads, 1);
+  assert.equal(row.evidenceErrors, undefined);
+});
+
+test('local copy or inspection timeouts never cancel a completed download', async () => {
+  for (const stage of ['save', 'inspect']) {
+    const row = before();
+    let cancelled = false;
+    const p = popup({ download: { ...completed, cancel: async () => { cancelled = true; } } });
+    await captureSave(row, p, { ...evidence, [stage]: () => new Promise(() => {}) }, { ...quick, fileMs: 5 });
+    assert.equal(row.outcome, 'driver-error');
+    assert.equal(row.delivery, 'completed');
+    assert.deepEqual(row.failures, []);
+    assert.match(row.evidenceErrors[0], /timed out/);
+    assert.equal(row.savedFile, stage === 'inspect' ? 'demo.png' : undefined);
+    assert.equal(cancelled, false);
   }
 });
 

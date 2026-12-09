@@ -1,0 +1,25 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Scroll-linked article navigation</title>
+<style>
+  body { margin: 0; }
+  nav { position: fixed; }
+  main { height: 2100px; background: #18a460; }
+  :is(nav a):hover:not([aria-current="true"]) { color: red; }
+  [aria-current="true"]:is(nav a) { background-color: blue; box-shadow: -2px 0 0 red; }
+</style>
+<nav><a href="#article">Article</a></nav>
+<main id="article">Article text</main>
+<script>
+  const link = document.querySelector('nav a');
+  const scenario = location.search.slice(1);
+  if (scenario === 'article-style') {
+    document.styleSheets[0].insertRule('body:has(nav a[aria-current]) main { color: red; }');
+  }
+  if (scenario === 'visible') document.querySelector('nav').style.position = 'static';
+  addEventListener('scroll', () => {
+    if (scrollY > 300) link.setAttribute('aria-current', 'true');
+    else link.removeAttribute('aria-current');
+    if (scenario === 'article-edit') document.querySelector('main').firstChild.data = scrollY > 300 ? 'B' : 'A';
+  });
+</script>

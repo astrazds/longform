@@ -79,6 +79,11 @@ Content latches `visibilitychange` loss separately. Neither path resumes on
 return. `BROKER_RELEASE` removes activity registration after capture settles
 (including a late registration reply); document invalidation removes it too.
 
+Chrome stops an extension service worker after 30 idle seconds, and preparation
+sends the worker nothing. From registration until capture settles, content
+therefore sends a bare `BROKER_HELLO` every 10 seconds. Each message resets the
+worker's idle timer, so one worker generation serves the whole capture.
+
 ## Budgets and delivery
 
 Active work is bounded to 120 seconds; each external operation to 10 seconds.

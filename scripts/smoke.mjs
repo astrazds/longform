@@ -242,13 +242,13 @@ async function compareBaseline(captureResults) {
 const checkpoints = [];
 const harnessDiagnostics = [];
 
-async function inspectCapture(browserContext, pngPath, { checkRightEdge = false, pixelRegions = [] } = {}) {
+async function inspectCapture(browserContext, pngPath, { checkRightEdge = false, pixelRegions = [], colors = [] } = {}) {
   const data = await readFile(pngPath);
   const dataUrl = `data:image/png;base64,${data.toString('base64')}`;
   const page = await browserContext.newPage();
 
   try {
-    return await page.evaluate(async ({ source, checkRightEdge: shouldCheckRightEdge, pixelRegions }) => {
+    return await page.evaluate(async ({ source, checkRightEdge: shouldCheckRightEdge, pixelRegions, colors }) => {
       const image = new Image();
       image.src = source;
       await image.decode();
@@ -313,6 +313,21 @@ async function inspectCapture(browserContext, pngPath, { checkRightEdge = false,
         markerPixels,
         markerRatio: sampledPixels ? markerPixels / sampledPixels : 0,
         rightEdgeRatio,
+        // First and last row holding the colour, rows at least half filled with it, and all matching pixels.
+        colorRows: colors.map((color) => {
+          const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+          let first = -1, last = -1, band = 0, matching = 0;
+          for (let y = 0; y < canvas.height; y++) {
+            let count = 0;
+            for (let x = 0; x < canvas.width; x++) {
+              const i = (y * canvas.width + x) * 4;
+              if (color.every((channel, index) => Math.abs(channel - data[i + index]) <= 8)) count++;
+            }
+            if (count) { if (first < 0) first = y; last = y; matching += count; }
+            if (count * 2 >= canvas.width) band++;
+          }
+          return { first, last, band, matching };
+        }),
         pixelRegions: pixelRegions.map((region) => {
           const left = Math.max(0, Math.floor(region.left)); const top = Math.max(0, Math.floor(region.top));
           const width = Math.min(canvas.width - left, Math.ceil(region.width));
@@ -323,7 +338,7 @@ async function inspectCapture(browserContext, pngPath, { checkRightEdge = false,
           return { ...region, matchingPixels };
         }),
       };
-    }, { source: dataUrl, checkRightEdge, pixelRegions });
+    }, { source: dataUrl, checkRightEdge, pixelRegions, colors });
   } finally {
     await page.close();
   }
@@ -337,6 +352,7 @@ async function runCaptureTarget({
   route,
   checkRightEdge = false,
   requireFooterMarker = false,
+  colorChecks = [],
 }) {
   const targetUrl = new URL(route, baseUrl).href;
   const targetPage = await browserContext.newPage();
@@ -366,6 +382,11 @@ async function runCaptureTarget({
       }),
     };
   });
+
+  const colorBoxes = await targetPage.evaluate((checks) => checks.map(({ selector }) => {
+    const rect = document.querySelector(selector).getBoundingClientRect();
+    return { left: rect.left + scrollX, right: rect.right + scrollX, top: rect.top + scrollY, bottom: rect.bottom + scrollY };
+  }), colorChecks);
 
   recordCheckpoint(checkpoints, `${label}.loaded`, pageMetrics);
 
@@ -433,7 +454,8 @@ async function runCaptureTarget({
   await download.saveAs(artifactCopyPath);
   const downloadedPngInfo = await stat(artifactCopyPath);
 
-  const footerMarker = await inspectCapture(browserContext, artifactCopyPath, { checkRightEdge, pixelRegions: pageMetrics.pixelRegions });
+  const footerMarker = await inspectCapture(browserContext, artifactCopyPath, { checkRightEdge, pixelRegions: pageMetrics.pixelRegions,
+    colors: colorChecks.map(({ color }) => color) });
   const pngDimensions = {
     height: footerMarker.height,
     width: footerMarker.width,
@@ -446,6 +468,20 @@ async function runCaptureTarget({
   if (checkRightEdge && footerMarker.rightEdgeRatio < 0.9) {
     throw new Error(`Scrollbar edge was visible in ${label} capture`);
   }
+  // Pinned chrome appears once, where it sits at the top of the page, or not at all.
+  const scale = footerMarker.width / pageMetrics.viewportWidth;
+  const viewportRows = pageMetrics.viewportHeight * scale;
+  colorChecks.forEach(({ name, expect }, index) => {
+    const rows = footerMarker.colorRows[index]; const box = colorBoxes[index];
+    const where = `${label} ${name}`;
+    if (expect === 'absent') return assert.equal(rows.matching, 0, `${where} is hidden in every tile`);
+    assert.ok(rows.last < viewportRows, `${where} stays inside the first screen, last row ${rows.last}`);
+    assert.ok(rows.first >= Math.floor(box.top * scale) - 1 && rows.first <= Math.ceil(box.top * scale) + 1, `${where} starts at its page position, first row ${rows.first}`);
+    if (expect === 'top') assert.ok(rows.band >= Math.floor(box.bottom * scale) - 4, `${where} is a band, ${rows.band} full rows`);
+    // The next tile overlaps the lower part of the first screen and must not cut the box short.
+    assert.ok(rows.last >= Math.floor(box.bottom * scale) - 3, `${where} is not cut short, last row ${rows.last}`);
+    assert.ok(rows.matching >= 0.95 * (box.right - box.left) * (box.bottom - box.top) * scale * scale, `${where} is complete, ${rows.matching} pixels`);
+  });
   for (const region of footerMarker.pixelRegions) assert.ok(region.matchingPixels >= 10,
     `${label} contains expected text-color pixels in interior region at ${region.top}`);
 
@@ -466,6 +502,7 @@ async function runCaptureTarget({
     pageMetrics,
     pngDimensions,
     smokeResult,
+    colorRows: footerMarker.colorRows,
   };
 }
 
@@ -650,6 +687,14 @@ try {
     ['smooth-marquee', '/tests/fixtures/smooth-marquee.html'],
   ];
   const captureResults = [];
+  // Unique solid colours of tests/fixtures/sticky-elements.html. The header and the in-flow
+  // side rail show once in the first screen; the fixed widget and the bottom bar never show.
+  const colorChecks = { 'sticky-elements': [
+    { name: 'header', selector: 'header', color: [106, 27, 154], expect: 'top' },
+    { name: 'side rail', selector: '.rail', color: [0, 179, 164], expect: 'first-screen' },
+    { name: 'fixed widget', selector: '.float', color: [255, 176, 0], expect: 'absent' },
+    { name: 'bottom bar', selector: '.bar', color: [139, 195, 74], expect: 'absent' },
+  ] };
 
   for (const [label, route] of process.argv.some((arg) => ['--popup', '--reliability', '--popup-reliability'].includes(arg)) ? [] : captureTargets) {
     captureResults.push(await runCaptureTarget({
@@ -659,6 +704,7 @@ try {
       label,
       checkRightEdge: label === 'no-scrollbar',
       requireFooterMarker: true,
+      colorChecks: colorChecks[label] || [],
       route,
     }));
   }

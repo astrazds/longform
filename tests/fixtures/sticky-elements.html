@@ -16,7 +16,7 @@
         position: sticky;
         top: 0;
         padding: 16px 24px;
-        background: #142030;
+        background: #6a1b9a;
         color: white;
         z-index: 5;
       }
@@ -29,9 +29,33 @@
         background: #ffb000;
       }
 
-      main {
-        width: min(860px, calc(100% - 48px));
+      .layout {
+        display: flex;
+        align-items: flex-start;
+        gap: 24px;
+        width: min(1100px, calc(100% - 48px));
         margin: 0 auto;
+      }
+
+      .rail {
+        position: sticky;
+        top: 0;
+        flex: none;
+        width: 160px;
+        height: 640px;
+        background: #00b3a4;
+      }
+
+      main {
+        flex: 1;
+        min-width: 0;
+      }
+
+      .bar {
+        position: sticky;
+        bottom: 0;
+        height: 48px;
+        background: #8bc34a;
       }
 
       section {
@@ -49,12 +73,16 @@
   <body>
     <header>Sticky header should not duplicate through the capture.</header>
     <div class="float">Fixed widget</div>
-    <main>
-      <section><h1>Sticky fixture</h1></section>
-      <section><h2>Block 2</h2></section>
-      <section><h2>Block 3</h2></section>
-      <section><h2>Block 4</h2></section>
-      <div class="end-marker" data-longform-end-marker></div>
-    </main>
+    <div class="layout">
+      <aside class="rail"></aside>
+      <main>
+        <section><h1>Sticky fixture</h1></section>
+        <section><h2>Block 2</h2></section>
+        <section><h2>Block 3</h2></section>
+        <section><h2>Block 4</h2></section>
+        <div class="end-marker" data-longform-end-marker></div>
+      </main>
+    </div>
+    <div class="bar"></div>
   </body>
 </html>

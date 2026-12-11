@@ -12,7 +12,8 @@ The [landing page](../index.html) explains the result and the current manual
 Chrome installation. It has one download action, three setup steps, a brief
 use instruction, one limits disclosure, and privacy and source links.
 
-The [popup](../popup.html) shows **Full-page screenshot**, **Save**, and
+The toolbar icon or the Alt+Shift+L shortcut opens the [popup](../popup.html).
+It shows **Full-page screenshot**, **Save**, and
 **Copy**. There is no separate capture step, source selector, settings panel,
 or image editor.
 

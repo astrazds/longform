@@ -37,8 +37,9 @@ For the same setup instructions, see the
 
 ## Use
 
-Open a regular web page and click Longform in Chrome's extensions menu. Pin
-Longform if you want its icon to stay in the toolbar.
+Open a regular web page and click Longform in Chrome's extensions menu, or
+press Alt+Shift+L. Pin Longform if you want its icon to stay in the toolbar.
+Change the shortcut at `chrome://extensions/shortcuts`.
 
 - Choose **Save** to download a timestamped PNG.
 - Choose **Copy** to put the PNG on your clipboard, then paste it into an app

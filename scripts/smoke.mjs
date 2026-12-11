@@ -315,7 +315,7 @@ async function inspectCapture(browserContext, pngPath, { checkRightEdge = false,
 
       const rowsOf = (color) => {
         const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
-        let firstRow = -1, lastRow = -1, halfFilledRows = 0, matchingPixels = 0;
+        let firstRow = -1, lastRow = -1, lastHalfFilledRow = -1, halfFilledRows = 0, matchingPixels = 0;
         for (let y = 0; y < canvas.height; y++) {
           let count = 0;
           for (let x = 0; x < canvas.width; x++) {
@@ -323,9 +323,9 @@ async function inspectCapture(browserContext, pngPath, { checkRightEdge = false,
             if (color.every((channel, index) => Math.abs(channel - data[i + index]) <= 8)) count++;
           }
           if (count) { if (firstRow < 0) firstRow = y; lastRow = y; matchingPixels += count; }
-          if (count * 2 >= canvas.width) halfFilledRows++;
+          if (count * 2 >= canvas.width) { halfFilledRows++; lastHalfFilledRow = y; }
         }
-        return { firstRow, lastRow, halfFilledRows, matchingPixels };
+        return { firstRow, lastRow, lastHalfFilledRow, halfFilledRows, matchingPixels };
       };
 
       return {
@@ -387,7 +387,9 @@ function checkInnerScroller({ label, screenOnly, scene, capture, viewport }) {
   if (screenOnly) return assert.equal(rows.marker.matchingPixels, 0, `${label} shows no end marker, only the visible screen`);
   assert.ok(Math.abs(rows.message.halfFilledRows - scene.messages.height * scale) <= 6,
     `${label} has ${scene.messages.count} messages, ${scene.messages.height}px in all, ${rows.message.halfFilledRows} rows`);
-  assert.ok(rows.message.lastRow < rows.marker.firstRow, `${label} ends with the marker`);
+  // One anti-aliased pixel of the status bar text can match the message colour, so only a filled row counts as a message.
+  assert.ok(rows.message.lastHalfFilledRow < rows.marker.firstRow,
+    `${label} ends with the marker, last message row ${rows.message.lastHalfFilledRow}, marker from row ${rows.marker.firstRow}`);
   assert.ok(rows.icon.matchingPixels >= 0.9 * scene.iconArea * scale * scale && rows.icon.matchingPixels <= scene.iconArea * scale * scale,
     `${label} keeps the icon of every message, ${rows.icon.matchingPixels} pixels`);
   assert.ok(Math.abs(status.firstRow - rows.marker.lastRow - 1 - scene.markerGap * scale) <= 3, `${label} marker ends its margin above the status bar, last row ${rows.marker.lastRow}`);

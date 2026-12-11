@@ -85,5 +85,5 @@ Current reference images live in [docs/screenshots](screenshots/):
 - [Mobile landing page in dark mode](screenshots/landing-mobile-dark.png).
 
 These are selected documentation screenshots. Raw browser-test output stays
-in `artifacts/smoke/`. The older images in `webstore/assets/` are historical
+in `artifacts/smoke/`. The promo tiles in `webstore/assets/` are historical
 marketing drafts and are not current UI references.

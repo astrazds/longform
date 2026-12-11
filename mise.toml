@@ -28,5 +28,8 @@ run = "node scripts/smoke.mjs --popup"
 [tasks."test:release"]
 run = "node scripts/smoke.mjs --release"
 
+[tasks."store:screenshots"]
+run = "node scripts/store-screenshots.mjs"
+
 [tasks."package:release"]
 run = "node scripts/package.mjs"

@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>Reading a long page from top to bottom · Layout Notes</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: oklch(0.965 0.006 78);
+      --paper-raised: oklch(0.985 0.004 78);
+      --paper-line: oklch(0.855 0.006 78);
+      --ink: oklch(0.185 0.012 80);
+      --ink-muted: oklch(0.43 0.01 82);
+      --accent: oklch(0.49 0.035 138);
+      --accent-soft: oklch(0.89 0.025 138);
+      --action: oklch(0.34 0.035 138);
+      --canvas: oklch(0.92 0.007 78);
+      --display: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+      --text: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    html { background: var(--paper); }
+
+    body {
+      margin: 0;
+      color: var(--ink);
+      font: 1.0625rem/1.65 var(--text);
+      font-kerning: normal;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      gap: 2rem;
+      height: 56px;
+      padding: 0 2.5rem;
+      border-bottom: 1px solid var(--paper-line);
+      background: var(--paper-raised);
+      font-size: 0.9375rem;
+    }
+
+    .wordmark {
+      font: 600 1.25rem/1 var(--display);
+      letter-spacing: -0.01em;
+    }
+
+    .topbar nav {
+      display: flex;
+      gap: 1.5rem;
+      color: var(--ink-muted);
+    }
+
+    .topbar nav span:first-child {
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    .topbar .issue {
+      margin-left: auto;
+      color: var(--ink-muted);
+    }
+
+    main {
+      max-width: 46rem;
+      margin: 0 auto;
+      padding: 4.5rem 0 3rem;
+    }
+
+    .kicker {
+      margin: 0 0 1rem;
+      color: var(--accent);
+      font-size: 0.8125rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    h1, h2 {
+      font-family: var(--display);
+      font-weight: 600;
+      letter-spacing: -0.015em;
+    }
+
+    h1 {
+      margin: 0 0 1.25rem;
+      font-size: 3.25rem;
+      line-height: 1.08;
+    }
+
+    h2 {
+      margin: 3rem 0 0.75rem;
+      font-size: 1.75rem;
+      line-height: 1.2;
+    }
+
+    p { margin: 0 0 1.1rem; }
+
+    .lede {
+      margin-bottom: 1.5rem;
+      color: var(--ink-muted);
+      font-size: 1.25rem;
+      line-height: 1.55;
+    }
+
+    .byline {
+      display: flex;
+      gap: 1.25rem;
+      padding: 0.9rem 0;
+      border-top: 1px solid var(--paper-line);
+      border-bottom: 1px solid var(--paper-line);
+      color: var(--ink-muted);
+      font-size: 0.875rem;
+    }
+
+    figure {
+      margin: 2.25rem 0;
+    }
+
+    .plate {
+      padding: 1.5rem;
+      border: 1px solid var(--paper-line);
+      border-radius: 6px;
+      background: var(--paper-raised);
+    }
+
+    figcaption {
+      margin-top: 0.75rem;
+      color: var(--ink-muted);
+      font-size: 0.875rem;
+    }
+
+    svg { display: block; width: 100%; height: auto; }
+
+    code {
+      padding: 0.08em 0.3em;
+      border-radius: 3px;
+      background: var(--accent-soft);
+      font: 0.88em/1.3 var(--mono);
+    }
+
+    pre {
+      margin: 1.75rem 0;
+      padding: 1.25rem 1.5rem;
+      border-radius: 6px;
+      background: oklch(0.24 0.012 80);
+      color: oklch(0.93 0.008 78);
+      font: 0.875rem/1.6 var(--mono);
+      overflow-x: auto;
+    }
+
+    pre .c { color: oklch(0.68 0.012 82); }
+    pre .k { color: oklch(0.82 0.06 126); }
+
+    table {
+      width: 100%;
+      margin: 1.75rem 0;
+      border-collapse: collapse;
+      font-size: 0.9375rem;
+    }
+
+    th, td {
+      padding: 0.6rem 0.75rem;
+      border-bottom: 1px solid var(--paper-line);
+      text-align: left;
+    }
+
+    th {
+      color: var(--ink-muted);
+      font-size: 0.8125rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+    blockquote {
+      margin: 2rem 0;
+      padding: 0.25rem 0 0.25rem 1.5rem;
+      border-left: 3px solid var(--accent);
+      font: italic 1.375rem/1.45 var(--display);
+    }
+
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1rem;
+    }
+
+    .step {
+      padding: 1rem;
+      border-radius: 5px;
+      background: var(--accent-soft);
+      font-size: 0.9375rem;
+      line-height: 1.45;
+    }
+
+    .step b {
+      display: block;
+      margin-bottom: 0.35rem;
+      font: 600 1.5rem/1 var(--display);
+      color: var(--action);
+    }
+
+    footer {
+      margin-top: 4rem;
+      padding: 2.5rem 2.5rem 3rem;
+      border-top: 1px solid var(--paper-line);
+      background: var(--canvas);
+      color: var(--ink-muted);
+      font-size: 0.875rem;
+    }
+
+    footer .inner {
+      display: flex;
+      justify-content: space-between;
+      max-width: 46rem;
+      margin: 0 auto;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <span class="wordmark">Layout Notes</span>
+    <nav aria-label="Sections">
+      <span>Essays</span>
+      <span>Field guides</span>
+      <span>Archive</span>
+    </nav>
+    <span class="issue">Issue 14 · Winter</span>
+  </header>
+
+  <main>
+    <p class="kicker">Review practice</p>
+    <h1>Reading a long page from top to bottom</h1>
+    <p class="lede">A page design is rarely reviewed the way it is read. People scroll through it once, in order, and form an opinion before the footer. These notes describe a review that follows the same path.</p>
+    <div class="byline">
+      <span>By the editors</span>
+      <span>12 minute read</span>
+      <span>Updated in the winter issue</span>
+    </div>
+
+    <h2>Start with the whole length</h2>
+    <p>Most review comments describe one screen at a time. A reviewer opens the page, looks at the first view, scrolls a little, and writes a note about the heading size. Twenty minutes later the same reviewer finds that the heading size changes three times further down, and the first note no longer makes sense.</p>
+    <p>A better first step is to look at the full length of the page before writing anything. Print it, stitch it, or zoom out until it fits. The goal is to see the rhythm: where the dense sections sit, where the page breathes, and where the reader is likely to stop.</p>
+
+    <figure>
+      <div class="plate">
+        <svg viewBox="0 0 640 220" role="img" aria-label="A long page drawn as five stacked screens, with the second and fourth marked as dense">
+          <g font-family="ui-sans-serif, Segoe UI, sans-serif" font-size="12" fill="oklch(0.43 0.01 82)">
+            <rect x="40" y="20" width="100" height="180" rx="4" fill="oklch(0.965 0.006 78)" stroke="oklch(0.75 0.008 78)"/>
+            <rect x="40" y="20" width="100" height="14" rx="4" fill="oklch(0.34 0.035 138)"/>
+            <rect x="52" y="46" width="64" height="8" rx="2" fill="oklch(0.185 0.012 80)"/>
+            <rect x="52" y="62" width="76" height="4" rx="2" fill="oklch(0.75 0.008 78)"/>
+            <rect x="52" y="72" width="70" height="4" rx="2" fill="oklch(0.75 0.008 78)"/>
+            <rect x="52" y="88" width="76" height="40" rx="3" fill="oklch(0.89 0.025 138)"/>
+            <rect x="52" y="138" width="76" height="4" rx="2" fill="oklch(0.75 0.008 78)"/>
+            <rect x="52" y="148" width="60" height="4" rx="2" fill="oklch(0.75 0.008 78)"/>
+            <rect x="52" y="164" width="76" height="24" rx="3" fill="oklch(0.24 0.012 80)"/>
+            <text x="90" y="216" text-anchor="middle">Full length</text>
+
+            <g transform="translate(200 0)">
+              <rect x="0" y="20" width="400" height="34" rx="3" fill="oklch(0.985 0.004 78)" stroke="oklch(0.855 0.006 78)"/>
+              <rect x="0" y="58" width="400" height="34" rx="3" fill="oklch(0.89 0.025 138)"/>
+              <rect x="0" y="96" width="400" height="34" rx="3" fill="oklch(0.985 0.004 78)" stroke="oklch(0.855 0.006 78)"/>
+              <rect x="0" y="134" width="400" height="34" rx="3" fill="oklch(0.89 0.025 138)"/>
+              <rect x="0" y="172" width="400" height="28" rx="3" fill="oklch(0.985 0.004 78)" stroke="oklch(0.855 0.006 78)"/>
+              <text x="14" y="41" fill="oklch(0.185 0.012 80)">Screen 1 · title and summary</text>
+              <text x="14" y="79" fill="oklch(0.185 0.012 80)">Screen 2 · dense, three figures</text>
+              <text x="14" y="117" fill="oklch(0.185 0.012 80)">Screen 3 · long paragraphs</text>
+              <text x="14" y="155" fill="oklch(0.185 0.012 80)">Screen 4 · dense, table and code</text>
+              <text x="14" y="190" fill="oklch(0.185 0.012 80)">Screen 5 · closing notes and footer</text>
+            </g>
+            <path d="M144 30 L192 30 M144 196 L192 196" stroke="oklch(0.49 0.035 138)" stroke-dasharray="3 3"/>
+          </g>
+        </svg>
+      </div>
+      <figcaption>Figure 1. The same page as one strip and as five screens. Seen whole, the two dense screens stand out at once.</figcaption>
+    </figure>
+
+    <h2>Mark the places where people stop</h2>
+    <p>Readers do not move at a steady speed. They slow down at a figure, skim a long paragraph, and often stop at the first table. Each stop is a point where the design either keeps them going or loses them.</p>
+    <p>During a review, mark every stop on the full-length view with a short note. Keep the notes factual: what the reader sees, and what they are likely to do next. Opinions about colour and type can come later, once the path through the page is clear.</p>
+
+    <blockquote>Review the path through the page first. Review the parts of the page second.</blockquote>
+
+    <figure>
+      <div class="plate">
+        <svg viewBox="0 0 640 200" role="img" aria-label="Bar chart of reading time per screen, highest on screens two and four">
+          <g font-family="ui-sans-serif, Segoe UI, sans-serif" font-size="12" fill="oklch(0.43 0.01 82)">
+            <line x1="60" y1="170" x2="620" y2="170" stroke="oklch(0.75 0.008 78)"/>
+            <line x1="60" y1="20" x2="60" y2="170" stroke="oklch(0.75 0.008 78)"/>
+            <text x="50" y="174" text-anchor="end">0</text>
+            <text x="50" y="99" text-anchor="end">30 s</text>
+            <text x="50" y="29" text-anchor="end">60 s</text>
+            <line x1="60" y1="95" x2="620" y2="95" stroke="oklch(0.855 0.006 78)" stroke-dasharray="2 4"/>
+            <line x1="60" y1="25" x2="620" y2="25" stroke="oklch(0.855 0.006 78)" stroke-dasharray="2 4"/>
+            <rect x="90" y="120" width="70" height="50" fill="oklch(0.75 0.008 78)"/>
+            <rect x="200" y="40" width="70" height="130" fill="oklch(0.49 0.035 138)"/>
+            <rect x="310" y="105" width="70" height="65" fill="oklch(0.75 0.008 78)"/>
+            <rect x="420" y="30" width="70" height="140" fill="oklch(0.49 0.035 138)"/>
+            <rect x="530" y="135" width="70" height="35" fill="oklch(0.75 0.008 78)"/>
+            <text x="125" y="190" text-anchor="middle">Screen 1</text>
+            <text x="235" y="190" text-anchor="middle">Screen 2</text>
+            <text x="345" y="190" text-anchor="middle">Screen 3</text>
+            <text x="455" y="190" text-anchor="middle">Screen 4</text>
+            <text x="565" y="190" text-anchor="middle">Screen 5</text>
+          </g>
+        </svg>
+      </div>
+      <figcaption>Figure 2. Time spent on each screen in a small reading test. The dense screens hold readers about three times longer.</figcaption>
+    </figure>
+
+    <h2>Keep the notes next to the picture</h2>
+    <p>A comment that says "the spacing feels off near the middle" is hard to act on. A comment pinned to a point on the full-length image is easy. When the whole page is one image, every note can carry a position, and the person who fixes it can find the spot without scrolling around a live site that may have changed since the review.</p>
+    <p>Some teams keep review notes as plain data, so that a script can place them on the image later. The format does not need to be elaborate.</p>
+
+<pre><span class="c"># review-notes.yaml</span>
+<span class="k">page</span>: reading-a-long-page
+<span class="k">width</span>: 1280
+<span class="k">notes</span>:
+  - <span class="k">at</span>: 640       <span class="c"># pixels from the top</span>
+    <span class="k">says</span>: Second figure starts before the reader finishes the list.
+  - <span class="k">at</span>: 2380
+    <span class="k">says</span>: Table header repeats the column names from the paragraph above.
+  - <span class="k">at</span>: 3720
+    <span class="k">says</span>: Footer links are smaller than the body text minimum.</pre>
+
+    <h2>Compare sections, not screens</h2>
+    <p>Screens are an accident of the reviewer's window size. Sections are what the designer meant. When the review lists findings by section, the list stays valid on a laptop, a large monitor, and a phone held sideways.</p>
+
+    <table>
+      <thead>
+        <tr><th>Section</th><th class="num">Height</th><th class="num">Stops</th><th>Main finding</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Opening</td><td class="num">720 px</td><td class="num">1</td><td>Summary is clear; byline is easy to miss.</td></tr>
+        <tr><td>Whole length</td><td class="num">940 px</td><td class="num">2</td><td>First figure needs a shorter caption.</td></tr>
+        <tr><td>Stops</td><td class="num">860 px</td><td class="num">3</td><td>Quote breaks the rhythm in a useful way.</td></tr>
+        <tr><td>Notes</td><td class="num">780 px</td><td class="num">2</td><td>Code sample is legible at full width.</td></tr>
+        <tr><td>Closing</td><td class="num">640 px</td><td class="num">1</td><td>Footer text is too light on paper.</td></tr>
+      </tbody>
+    </table>
+
+    <h2>A short routine</h2>
+    <p>The routine fits on an index card. It works for a landing page, a long article, or a settings screen with many groups.</p>
+
+    <div class="steps">
+      <div class="step"><b>1</b>Capture the whole page as one image at the width you are reviewing.</div>
+      <div class="step"><b>2</b>Read it once without notes, from top to bottom, at reading speed.</div>
+      <div class="step"><b>3</b>Read it again and pin each note to a position on the image.</div>
+    </div>
+
+    <h2>What changes after a few reviews</h2>
+    <p>Teams that review this way tend to argue less about individual screens. The full-length image settles questions that used to take a meeting, such as whether a section is too long or whether two figures sit too close together. It also gives a record: the image from last month's review sits next to this month's, and the difference is visible without anyone describing it.</p>
+    <p>The method costs one extra step at the start of each review. In return, every note has a place, every finding has a section, and the page is judged the way people actually read it.</p>
+  </main>
+
+  <footer>
+    <div class="inner">
+      <span>Layout Notes · Essays on page design and review</span>
+      <span>Issue 14 · Winter</span>
+    </div>
+  </footer>
+</body>
+</html>

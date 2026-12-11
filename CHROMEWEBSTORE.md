@@ -83,9 +83,9 @@ English
 | Asset | Dimensions | Status | Filename |
 |-------|-----------|--------|----------|
 | Store Icon [REQUIRED] | 128×128 PNG | ✅ Ready | `icons/icon128.png` |
-| Screenshot 1 [REQUIRED] | 1280×800 | 🟡 Needs update | `webstore/assets/screenshot-artifact-1280x800.png` |
-| Screenshot 2 [RECOMMENDED] | 1280×800 | 🟡 Needs update | `webstore/assets/screenshot-landing-1280x800.png` |
-| Screenshot 3 [RECOMMENDED] | 1280×800 or 640×400 | ⬜ Not created | |
+| Screenshot 1 [REQUIRED] | 1280×800 | ✅ Ready | `webstore/assets/screenshot-1-popup-1280x800.png` |
+| Screenshot 2 [RECOMMENDED] | 1280×800 | ✅ Ready | `webstore/assets/screenshot-2-capturing-1280x800.png` |
+| Screenshot 3 [RECOMMENDED] | 1280×800 | ✅ Ready | `webstore/assets/screenshot-3-result-1280x800.png` |
 | Screenshot 4 | 1280×800 or 640×400 | ⬜ Not created | |
 | Screenshot 5 | 1280×800 or 640×400 | ⬜ Not created | |
 | Small Promo Tile [RECOMMENDED] | 440×280 | 🟡 Needs update | `webstore/assets/promo-small-440x280.png` |
@@ -93,16 +93,31 @@ English
 
 ### Screenshot Notes
 
-The four files in `webstore/assets/` are historical marketing drafts. They show
-an earlier popup with different button labels and an earlier landing page.
-Replace them before a submission. The store asks for screenshots of the current
-version, with square corners and no padding.
+The three screenshots come from the current build. Each one is a 1280×800 RGB
+PNG with no alpha channel, square corners, and no padding. The subject page is
+`webstore/demo/article.html`, an original article written for these images.
 
-Capture these screenshots from the current build:
+1. `screenshot-1-popup-1280x800.png` shows the toolbar popup at rest over the
+   top of the article, with **Save** and **Copy**.
+2. `screenshot-2-capturing-1280x800.png` shows the article during a capture.
+   The popup shows a "Capturing section N of M…" status, the progress bar, and
+   **Cancel**. The page and popup pixels come from the same moment.
+3. `screenshot-3-result-1280x800.png` shows the article on screen next to the
+   whole PNG that **Save** downloaded in the same run, with the pixel size of
+   each.
 
-1. The popup at rest on a long article page, with both actions visible.
-2. The popup during a capture, with the section count and the cancel action.
-3. The saved PNG next to the page it came from.
+The popup pixels come from the real popup of the unpacked extension. The script
+draws a rounded frame and shadow around them at the top right, where Chrome
+opens the popup.
+
+To regenerate the screenshots after a popup or demo page change, run
+`mise run store:screenshots`. The task runs `scripts/store-screenshots.mjs`,
+which uses Chromium from `CHROMIUM_EXECUTABLE` or Playwright's download. It
+exits with an error if the popup does not open, the capture shows no section
+status, **Save** delivers no PNG, or an output is not a 1280×800 RGB PNG.
+
+The two promo tiles are still historical drafts. They show an earlier popup
+with different button labels. Replace them before a submission.
 
 The current UI references are [the popup](docs/screenshots/popup.png),
 [the desktop landing page](docs/screenshots/landing-desktop.png), and
@@ -222,7 +237,7 @@ No account, credentials, payment, backend, or external service is required.
 ### Known Issues / Limitations
 
 - The publisher name, contact email, visibility, and regions are not set.
-- The screenshots and promo tiles show an earlier interface.
+- The promo tiles show an earlier interface.
 - The first submission is planned as version 1.4.0. Every later upload needs a
   higher version.
 - The package is built from an allowlist in `scripts/extension-files.mjs`, so

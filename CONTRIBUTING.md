@@ -76,6 +76,8 @@ unchanged manifest and invoke its real toolbar/Extensions-menu action. Record
 browser and OS versions, permission state and each outcome in ignored artifacts:
 
 - Save and Copy on an ordinary page; inspect the PNG and clipboard output.
+- Press Alt+Shift+L on an ordinary page, then Save. Automation cannot press a
+  browser shortcut, so only this check proves that the shortcut grants access.
 - Copy on a long page whose capture takes more than 10 seconds; paste the
   image. The PNG reaches the clipboard long after the click, and the manifest
   requests no clipboard permission.

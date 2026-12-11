@@ -12,7 +12,8 @@ The [landing page](../index.html) explains the result and the current manual
 Chrome installation. It has one download action, three setup steps, a brief
 use instruction, one limits disclosure, and privacy and source links.
 
-The [popup](../popup.html) shows **Full-page screenshot**, **Save**, and
+The toolbar icon or the Alt+Shift+L shortcut opens the [popup](../popup.html).
+It shows **Full-page screenshot**, **Save**, and
 **Copy**. There is no separate capture step, source selector, settings panel,
 or image editor.
 
@@ -30,7 +31,8 @@ restricted pages cannot be captured.
 
 The extension scrolls the document and combines viewport screenshots. Fixed
 and sticky elements and root scrollbars are temporarily hidden during
-capture. The original scroll position and temporary inline styles are
+capture, except that top bars and in-flow sticky elements appear once in the
+first screen of the PNG. The original scroll position and temporary inline styles are
 restored when capture finishes or fails.
 
 The engine rejects captures that exceed its canvas limits or fail its scroll
@@ -46,8 +48,11 @@ handoff, not that a file reached disk.
 
 Capture supports ordinary documents with a finite root scroll surface and
 horizontal overflow. It does not traverse nested scrollers, virtualized lists,
-infinite feeds or iframe interiors. Fixed/sticky elements remain deliberately
-absent from the PNG. CSS animations and transitions pause temporarily, while
+infinite feeds or iframe interiors. Fixed/sticky elements are shown only once,
+where they sit at the top of the page: bars in the top half of the screen and
+sticky elements that are not anchored to the bottom. Every other pinned element
+stays deliberately absent. If showing them makes the page unstable, the retry
+captures without them. CSS animations and transitions pause temporarily, while
 page JavaScript, video and canvas updates can continue. There is no atomic
 snapshot guarantee for a changing application.
 

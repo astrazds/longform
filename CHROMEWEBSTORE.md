@@ -36,14 +36,16 @@ Use the image in a design review, page audit, QA report, or another app that acc
 FEATURES
 - Captures the whole scrollable page, not only the part on screen.
 - Joins the captured sections into one PNG.
-- Hides fixed headers, sticky bars, and scrollbars during capture so that they do not repeat down the image.
+- Shows a page's top bar and sticky sidebars once, where they sit at the top of the page.
+- Hides bottom bars, chat widgets, and scrollbars so that they do not repeat down the image.
+- Opens from the toolbar or with the Alt+Shift+L keyboard shortcut.
 - Saves a timestamped PNG to your downloads.
 - Copies the PNG to the clipboard when the browser supports it.
 - Gives short recovery instructions for unsupported pages, clipboard failures, and pages that are too large or cannot be captured completely.
 
 HOW TO USE
 1. Open a regular web page.
-2. Click the Longform toolbar icon.
+2. Click the Longform toolbar icon, or press Alt+Shift+L.
 3. Choose "Save" or "Copy".
 4. Keep the popup open until it says "Download started." or "Copied."
 
@@ -51,7 +53,7 @@ PRIVACY
 Longform does not collect, transmit, sell, or remotely store page content, URLs, screenshots, browsing history, analytics events, or clipboard contents. Captures are created locally in your browser and go only where you choose to save, copy, paste, or upload them.
 
 PERMISSIONS
-Longform works on a page only after you click its toolbar icon. It has no access to your sites in advance. It writes to your clipboard only when you choose Copy, and it never reads your clipboard.
+Longform works on a page only after you click its toolbar icon or press its shortcut. It has no access to your sites in advance. It writes to your clipboard only when you choose Copy, and it never reads your clipboard.
 
 LIMITS
 - Browser pages such as chrome:// and edge:// pages, extension pages, and similar restricted pages cannot be captured.
@@ -115,7 +117,7 @@ mobile image. It shows the website, not the extension.
 
 Longform requests no host permissions. Neither permission shows an install
 warning. Copy needs no permission, because the popup starts the clipboard write
-inside the user's click.
+inside the user's click. The keyboard shortcut needs no permission either.
 
 **Remote code**: No. Longform does not load or execute remote code.
 
@@ -188,7 +190,7 @@ repository versions.
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
-| Next | Not submitted | A long page whose preparation takes more than 30 seconds no longer fails with a capture-interrupted error. The popup uses Save and Copy with one contextual status message. An early clipboard rejection waits for capture cleanup before the actions are enabled again, and clipboard-only errors leave Save available. The landing page presents one download action and three manual install steps. Longform no longer requests the `clipboardWrite` permission, so Chrome shows no permission warning at install. | Draft |
+| Next | Not submitted | A long page whose preparation takes more than 30 seconds no longer fails with a capture-interrupted error. The popup uses Save and Copy with one contextual status message. An early clipboard rejection waits for capture cleanup before the actions are enabled again, and clipboard-only errors leave Save available. The landing page presents one download action and three manual install steps. Longform no longer requests the `clipboardWrite` permission, so Chrome shows no permission warning at install. Top bars and sticky headers now appear once at the top of the image instead of leaving a blank band. If showing them makes the page unstable, Longform captures again without them. The Alt+Shift+L keyboard shortcut opens Longform, and you can change it on the browser's extension shortcuts page. | Draft |
 | 1.3.5 | Not submitted | Copy writes the PNG from the popup during the click, so the popup must stay open until the copy finishes. | Draft |
 | 1.3.4 | Not submitted | Simplified the release verification path. The package contents did not change. | Draft |
 
@@ -210,6 +212,8 @@ repository versions.
    open until **Copied.**, then paste into an app that accepts PNG images.
 7. Open `chrome://extensions` and reopen Longform. Confirm both actions are
    disabled and the status reads **Open a regular web page, then try again.**
+8. On a normal `https://` page, press Alt+Shift+L. Confirm the popup opens and
+   **Save** downloads the PNG.
 
 No account, credentials, payment, backend, or external service is required.
 

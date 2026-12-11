@@ -9,7 +9,9 @@ async function setup(options = {}) {
   const events = new Map();
   const messages = new Set();
   const stats = { snapshots: 0, preparations: 0, restores: 0, disposed: 0, allocations: 0,
-    scrolls: [], tiles: [], draws: [], closes: 0, encodes: [], encodedSizes: [], canvases: [], requests: [], cleanupAt: null };
+    scrolls: [], tiles: [], draws: [], closes: 0, encodes: [], encodedSizes: [], canvases: [], requests: [], cleanupAt: null,
+    events: [], clips: [], reveals: 0, conceals: 0 };
+  let shown = false;
   let generation = 0;
   let scrollX = 0;
   let scrollY = 0;
@@ -43,8 +45,11 @@ async function setup(options = {}) {
       createElement(type) {
       assert.equal(type, 'canvas');
       const id = ++stats.allocations;
+      let path = [];
       const canvas = { width: 0, height: 0, getContext() { return { canvas, fillRect() {},
-        drawImage() { stats.draws.push({ id, attempt: owner.snapshot().attempt }); } }; },
+        beginPath() { path = []; }, rect(...box) { path.push(box); },
+        clip(rule) { stats.events.push('clip'); stats.clips.push({ rule, path }); },
+        drawImage(...args) { stats.events.push('draw'); stats.draws.push({ id, attempt: owner.snapshot().attempt, destination: args.slice(5) }); } }; },
       toBlob(callback) {
         stats.encodes.push(id); stats.encodedSizes.push([canvas.width, canvas.height]);
         if (options.encodingFailure === 'throw' && id === 1) throw new Error('Native encoding failed');
@@ -76,6 +81,7 @@ async function setup(options = {}) {
       if (request.type === 'BROKER_HELLO') { await hold('hello'); return { success: true, generation: 'worker-one' }; }
       if (request.type === 'BROKER_RELEASE') return { success: true };
       stats.tiles.push(request.tileIndex);
+      stats.events.push(`tile:${request.tileIndex}${shown ? ':shown' : ''}`);
       await hold('screenshot');
       if (owner.snapshot().attempt === 2) await hold('retry-screenshot');
       if (options.screenshotScroll) scrollY = 7;
@@ -90,13 +96,15 @@ async function setup(options = {}) {
     beginTransaction(ctx) {
       stats.snapshots++;
       return { async prepare() { stats.preparations++; (stats.deadlines ||= []).push(ctx.deadline); const a = ctx.attempt; await hold('preparation'); ctx.checkpoint(a); },
+        async reveal() { ctx.checkpoint(); stats.reveals++; stats.events.push('reveal'); shown = Boolean(options.pinned); return options.pinned ? 1 : 0; },
+        async conceal() { ctx.checkpoint(); stats.conceals++; stats.events.push('conceal'); shown = false; },
         async scrollTo(x, y) { if (stats.tiles.length === 1) await hold('between-tiles'); ctx.checkpoint(); scrollX = x; scrollY = options.stuck ? 0 : options.fractional && y > 0 && y < rootHeight - 100 ? y + 0.25 : y; if (options.lazyGrowth && y === 100) rootHeight = 300; stats.scrolls.push([x, y]); },
         async restore() { stats.restores++; stats.cleanupAt ??= clock.now(); scrollX = 0; scrollY = 0;
           await hold('restoration'); return { ok: !options.cleanupFailed }; } };
     },
     observeLayout(transaction, ctx) { return { measure: metrics,
       sample: () => ({ ...metrics(), generation, visibleResourcesReady: true, resourceCount: 0 }),
-      async settleVisible() { if (options.settlingTimeout) { await new Promise((resolve) => clock.schedule(resolve, 10000)); throw coded(options.settlingTimeout); } stats.elapsed = (stats.elapsed || 0) + (options.workPerSettle || 0); if (options.resourceError) throw coded('resource-failed'); const a = ctx.attempt; await hold(owner.snapshot().phase === 'validating' ? 'validation' : 'settle'); ctx.checkpoint(a); return this.sample(); },
+      async settleVisible() { if (options.settlingTimeout) { await new Promise((resolve) => clock.schedule(resolve, 10000)); throw coded(options.settlingTimeout); } stats.elapsed = (stats.elapsed || 0) + (options.workPerSettle || 0); if (options.resourceError) throw coded('resource-failed'); if (shown && options.shownFailure) throw coded(options.shownFailure); const a = ctx.attempt; await hold(owner.snapshot().phase === 'validating' ? 'validation' : 'settle'); ctx.checkpoint(a); return this.sample(); },
       dispose() { stats.disposed++; } }; },
   };
   owner = context.Longform.sessions.install({ run: context.Longform.capture.run, now: () => clock.now() + (stats.elapsed || 0), schedule: clock.schedule });
@@ -567,4 +575,52 @@ test('local settling preserves resource and layout timeout classifications', asy
     assert.equal(owner.snapshot().errorCode, code === 'layout-unstable' ? 'unstable-page' : code);
     assert.equal(stats.restores, 1);
   });
+});
+
+const tall = { height: 700, viewportHeight: 400 };
+
+test('the origin tile shows pinned chrome once and later tiles cannot paint over it', async () => {
+  const env = await setup({ ...tall, pinned: true });
+  const { sessionId } = env.start(); await flush();
+  assert.equal(env.owner.snapshot().phase, 'ready-to-deliver');
+  assert.equal(env.owner.snapshot().attempt, 1);
+  assert.deepEqual(env.stats.events, ['reveal', 'tile:0:shown', 'draw', 'clip', 'conceal', 'tile:1', 'draw', 'tile:2', 'draw']);
+  assert.deepEqual(env.stats.clips, [{ rule: 'evenodd', path: [[0, 0, 100, 700], [0, 0, 100, 400]] }]);
+  assert.deepEqual(env.stats.draws[0].destination, [0, 0, 100, 400]);
+  assert.equal(await env.owner.artifact(sessionId).text(), '1');
+  env.owner.dispose();
+});
+
+test('a page without pinned elements is captured as before', async () => {
+  const env = await setup(tall);
+  env.start(); await flush();
+  assert.equal(env.owner.snapshot().phase, 'ready-to-deliver');
+  assert.equal(env.owner.snapshot().attempt, 1);
+  assert.deepEqual(env.stats.events, ['reveal', 'tile:0', 'draw', 'tile:1', 'draw', 'tile:2', 'draw']);
+  assert.deepEqual(env.stats.clips, []);
+  env.owner.dispose();
+});
+
+test('a failure while chrome is shown retries once and the retry never reveals it', async (t) => {
+  for (const code of ['resource-failed', 'resource-unreadable', 'resource-timeout', 'layout-unstable', 'unstable-page']) await t.test(code, async () => {
+    const env = await setup({ ...tall, pinned: true, shownFailure: code });
+    const { sessionId } = env.start(); await flush();
+    assert.equal(env.owner.snapshot().phase, 'ready-to-deliver');
+    assert.equal(env.owner.snapshot().attempt, 2);
+    assert.equal(env.stats.reveals, 1);
+    assert.equal(env.stats.conceals, 1, 'the page is hidden again before the retry starts');
+    assert.deepEqual(env.stats.clips, []);
+    assert.equal(env.stats.events.filter((event) => event.endsWith(':shown')).length, 0);
+    assert.equal(await env.owner.artifact(sessionId).text(), '2');
+    env.owner.dispose();
+  });
+});
+
+test('other failures while chrome is shown keep their own outcome', async () => {
+  const env = await setup({ ...tall, pinned: true, workerInterrupted: true });
+  env.start(); await flush();
+  assert.equal(env.owner.snapshot().errorCode, 'worker-interrupted');
+  assert.equal(env.owner.snapshot().attempt, 1);
+  assert.equal(env.stats.conceals, 0);
+  assert.equal(env.stats.restores, 1);
 });

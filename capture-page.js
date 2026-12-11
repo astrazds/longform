@@ -34,15 +34,17 @@
   }
 
   // An absolute box is clipped only from its containing block upward. A fixed box has none.
-  const containing = (node) => (['absolute', 'fixed'].includes(window.getComputedStyle(node).position) ? containingBlock(node) : node.parentElement);
+  // The parent in the tree the browser lays out: a slotted node sits in its slot, and a shadow tree sits in its host.
+  const flatParent = (node) => node.assignedSlot || node.parentElement || node.getRootNode().host;
+  const containing = (node) => (['absolute', 'fixed'].includes(window.getComputedStyle(node).position) ? containingBlock(node) : flatParent(node));
 
   // Overflow counts only where the user can scroll to it.
   const clipsSideways = (node) => ['hidden', 'clip'].includes(window.getComputedStyle(node).overflowX);
 
-  // A turn, a flip or a scale changes where scrolled content lands on screen. A shift does not.
+  // A turn, a flip or a scale changes where scrolled content lands on screen, and a motion path can turn a box. A shift does not.
   function turned(node) {
-    const { transform, rotate, scale } = window.getComputedStyle(node);
-    return !['none', '0deg'].includes(rotate) || !['none', '1'].includes(scale)
+    const { transform, rotate, scale, offsetPath } = window.getComputedStyle(node);
+    return offsetPath !== 'none' || !['none', '0deg'].includes(rotate) || !['none', '1'].includes(scale)
       || (transform !== 'none' && !transform.startsWith('matrix(1, 0, 0, 1, '));
   }
 
@@ -54,7 +56,7 @@
     const within = (left, top, right, bottom) => box.left >= left - 1 && box.top >= top - 1
       && box.left + box.width <= right + 1 && box.top + box.height <= bottom + 1;
     if (Math.abs(rect.width - element.offsetWidth) > 1 || Math.abs(rect.height - element.offsetHeight) > 1) return false;
-    for (let node = element; node; node = node.parentElement) if (turned(node)) return false;
+    for (let node = element; node; node = flatParent(node)) if (turned(node)) return false;
     // The viewport takes its overflow from html, or from body when html leaves it visible.
     const html = window.getComputedStyle(document.documentElement);
     const viewport = html.overflowX === 'visible' && html.overflowY === 'visible' && document.body ? document.body : document.documentElement;

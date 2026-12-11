@@ -80,7 +80,7 @@ async function layoutSetup() {
   const records = [];
   let observer;
   const rect = { left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600 };
-  const element = (extra = {}) => ({ style: new Style(), getBoundingClientRect: () => rect, ...extra });
+  const element = (extra = {}) => ({ style: new Style(), getBoundingClientRect: () => rect, getRootNode: () => document, ...extra });
   const root = element({ scrollWidth: 800, scrollHeight: 600, clientWidth: 800, clientHeight: 600 });
   const body = element();
   const elements = [root, body];
@@ -95,7 +95,7 @@ async function layoutSetup() {
   }
   const window = {
     innerWidth: 800, innerHeight: 600, devicePixelRatio: 1.25, scrollX: 0, scrollY: 0,
-    getComputedStyle: (node) => ({ position: 'static', display: 'block', visibility: 'visible', transform: 'none', rotate: 'none', scale: 'none', ...node.computed }),
+    getComputedStyle: (node) => ({ position: 'static', display: 'block', visibility: 'visible', transform: 'none', rotate: 'none', scale: 'none', offsetPath: 'none', ...node.computed }),
     addEventListener() {}, removeEventListener() {},
     scrollTo({ left, top }) { window.scrollX = left; window.scrollY = top; },
   };
@@ -817,6 +817,16 @@ test('adoptPanel names the surface: the root, one panel, or only the screen', as
     ['a panel under an ancestor turned upside down', 'screen', (e) => panelIn(e, { parentElement: ancestor(e, [0, 0, 800, 600], { overflowX: 'visible', overflowY: 'visible', rotate: '180deg' }) })],
     ['a panel under an ancestor in 3D', 'screen', (e) => panelIn(e, { parentElement: ancestor(e, [0, 0, 800, 600], { overflowX: 'visible', overflowY: 'visible',
       transform: 'matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 5, 1)' }) })],
+    ['a panel on a motion path', 'screen', (e) => panelIn(e, { computed: { overflowY: 'auto', offsetPath: 'path("M 0 0 L 9 0")' } })],
+    ['a slotted panel under a flipped wrapper in the shadow tree', 'screen', (e) => panelIn(e, { parentElement: ancestor(e, [0, 0, 800, 600], { overflowX: 'visible', overflowY: 'visible' }),
+      assignedSlot: ancestor(e, [0, 0, 800, 600], { overflowX: 'visible', overflowY: 'visible' }, {
+        parentElement: ancestor(e, [0, 0, 800, 600], { overflowX: 'visible', overflowY: 'visible', transform: 'matrix(1, 0, 0, -1, 0, 0)' }) }) })],
+    ['a slotted panel that a shorter wrapper in the shadow tree clips', 'screen', (e) => panelIn(e, { parentElement: ancestor(e, [0, 0, 800, 600], { overflowX: 'visible', overflowY: 'visible' }),
+      assignedSlot: ancestor(e, [0, 0, 800, 600], { overflowX: 'visible', overflowY: 'visible' }, { parentElement: ancestor(e, [0, 0, 800, 400]) }) })],
+    ['a panel in a shadow tree whose host is turned', 'screen', (e) => panelIn(e, {
+      getRootNode: () => ({ host: ancestor(e, [0, 0, 800, 600], { overflowX: 'visible', overflowY: 'visible', rotate: '180deg' }) }) })],
+    ['a slotted panel under upright wrappers', 'panel', (e) => panelIn(e, {
+      assignedSlot: ancestor(e, [0, 0, 800, 600], { overflowX: 'visible', overflowY: 'visible' }, { parentElement: ancestor(e, [0, 0, 800, 600]) }) })],
     ['a panel that is only shifted', 'panel', (e) => panelIn(e, { computed: { overflowY: 'auto', transform: 'matrix(1, 0, 0, 1, 0, 12)' },
       parentElement: ancestor(e, [0, 0, 800, 600], { overflowX: 'visible', overflowY: 'visible', transform: 'matrix(1, 0, 0, 1, -4, 0)', rotate: '0deg', scale: '1' }) })],
   ]) {

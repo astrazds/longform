@@ -69,7 +69,8 @@ can be stitched when its padding box is unscaled, lies inside the viewport and
 inside every ancestor that clips it, and neither it nor the viewport has
 sideways overflow that the user can scroll to. A transform on the element or on
 an ancestor may shift it. A transform that turns, flips or scales it rules it
-out, because its content then moves the other way on screen as it scrolls. The observer repeats that check
+out, and so does a motion path, because its content then moves the other way
+on screen as it scrolls. Ancestors are followed through slots and shadow hosts. The observer repeats that check
 at every measurement and raises `layout-unstable` when it fails.
 
 An adopted panel gets the root's scroll policies and `scrollbar-width: none`,

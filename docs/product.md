@@ -62,9 +62,9 @@ snapshot guarantee for a changing application.
 A page whose document cannot scroll vertically is treated as an app shell.
 Longform looks for elements with `overflow-y` of `auto` or `scroll`, at least
 50px of vertical overflow, and at least half the viewport in each direction.
-When there is exactly one such panel, the panel is fully on screen and
-unscaled, and neither the panel nor the document scrolls sideways, Longform
-stitches the panel. The PNG is one viewport wide and
+When there is exactly one such panel, the panel is fully on screen, no
+transform scales, turns or flips it, and neither the panel nor the document
+scrolls sideways, Longform stitches the panel. The PNG is one viewport wide and
 as tall as the viewport plus the panel's scroll range. The first screen appears
 as it is. Later panel content continues below it, the part of the frame under
 the panel moves to the end, and the columns beside the panel stay blank in

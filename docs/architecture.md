@@ -67,7 +67,9 @@ for a document that scrolls at the root, `panel` when `innerScrollers()` finds
 exactly one element that can be stitched, and `screen` otherwise. An element
 can be stitched when its padding box is unscaled, lies inside the viewport and
 inside every ancestor that clips it, and neither it nor the viewport has
-sideways overflow that the user can scroll to. The observer repeats that check
+sideways overflow that the user can scroll to. A transform on the element or on
+an ancestor may shift it. A transform that turns, flips or scales it rules it
+out, because its content then moves the other way on screen as it scrolls. The observer repeats that check
 at every measurement and raises `layout-unstable` when it fails.
 
 An adopted panel gets the root's scroll policies and `scrollbar-width: none`,
@@ -194,7 +196,7 @@ these into short recovery instructions. No diagnostics are sent to a server.
 
 ## Verification
 
-`mise run check` runs units, ten browser fixture captures, popup checks,
+`mise run check` runs units, eleven browser fixture captures, popup checks,
 adverse reliability scenarios and packaged release checks. `--popup` runs the
 popup subset; `node scripts/smoke.mjs --reliability` runs the reliability subset.
 `LONGFORM_RELIABILITY_CASE` is a local regex filter for focused diagnosis; unset

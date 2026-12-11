@@ -38,7 +38,7 @@ The tasks support narrower checks during development.
 | --- | --- |
 | `mise run test:unit` | Geometry, PNG payloads, clipboard timing, and content-listener reinjection |
 | `mise run test:popup` | Actual popup document under test host grants: PNG delivery, recovery, restoration and accessibility states |
-| `mise run test:browser` | Ten fixture captures, popup checks and adverse reliability scenarios |
+| `mise run test:browser` | Eleven fixture captures, popup checks and adverse reliability scenarios |
 | `mise run test:live` | Opt-in network panel of 12 public sites; not part of `check` (see [screenshot rubric](docs/screenshot-rubric.md)) |
 | `mise run test:release` | Package contents and the packaged popup on a restricted page |
 | `mise run check` | Unit, browser, and release checks in sequence |

@@ -216,7 +216,7 @@ async function writeReport(payload, targetPath = reportPath) {
 }
 
 // The preserved baseline report predates these fixtures.
-const sinceBaseline = new Set(['inner-scroller', 'inner-scroller-changing']);
+const sinceBaseline = new Set(['inner-scroller', 'inner-scroller-changing', 'inner-scroller-flipped']);
 
 async function compareBaseline(captureResults) {
   if (!captureResults.length) return null;
@@ -759,6 +759,7 @@ try {
     ['smooth-marquee', '/tests/fixtures/smooth-marquee.html'],
     ['inner-scroller', '/tests/fixtures/inner-scroller.html', { selector: '.panel', scrollTop: 300 }],
     ['inner-scroller-changing', '/tests/fixtures/inner-scroller.html?changing', { selector: '.panel', scrollTop: 300, screenOnly: true }],
+    ['inner-scroller-flipped', '/tests/fixtures/inner-scroller.html?flipped', { selector: '.panel', scrollTop: 300, screenOnly: true }],
   ];
   const captureResults = [];
   // Solid colours unique to tests/fixtures/sticky-elements.html.

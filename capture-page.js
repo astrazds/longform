@@ -39,7 +39,14 @@
   // Overflow counts only where the user can scroll to it.
   const clipsSideways = (node) => ['hidden', 'clip'].includes(window.getComputedStyle(node).overflowX);
 
-  // The panel's padding box must be what the screen shows: unscaled, inside the viewport and inside every ancestor that clips it.
+  // A turn, a flip or a scale changes where scrolled content lands on screen. A shift does not.
+  function turned(node) {
+    const { transform, rotate, scale } = window.getComputedStyle(node);
+    return !['none', '0deg'].includes(rotate) || !['none', '1'].includes(scale)
+      || (transform !== 'none' && !transform.startsWith('matrix(1, 0, 0, 1, '));
+  }
+
+  // The panel's padding box must be what the screen shows: unscaled, upright, inside the viewport and inside every ancestor that clips it.
   function stitchable(element) {
     const root = document.scrollingElement || document.documentElement;
     const rect = element.getBoundingClientRect();
@@ -47,6 +54,7 @@
     const within = (left, top, right, bottom) => box.left >= left - 1 && box.top >= top - 1
       && box.left + box.width <= right + 1 && box.top + box.height <= bottom + 1;
     if (Math.abs(rect.width - element.offsetWidth) > 1 || Math.abs(rect.height - element.offsetHeight) > 1) return false;
+    for (let node = element; node; node = node.parentElement) if (turned(node)) return false;
     // The viewport takes its overflow from html, or from body when html leaves it visible.
     const html = window.getComputedStyle(document.documentElement);
     const viewport = html.overflowX === 'visible' && html.overflowY === 'visible' && document.body ? document.body : document.documentElement;

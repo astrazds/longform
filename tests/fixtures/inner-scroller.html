@@ -44,6 +44,11 @@
         background: #fffdf7;
       }
 
+      /* ?flipped: a mirrored panel, as inverted chat lists are. Scrolling moves its content the other way on screen. */
+      .flipped .panel {
+        transform: scaleY(-1);
+      }
+
       /* Overflow that nobody can scroll to: a strip the panel clips, and a drawer the viewport clips. */
       .bleed {
         width: 200%;
@@ -138,6 +143,7 @@
     <div class="notice"></div>
     <aside class="drawer"></aside>
     <script>
+      if (location.search.includes('flipped')) document.documentElement.classList.add('flipped');
       // ?changing: mutate the DOM on every panel scroll so the capture sees an unstable page.
       if (location.search.includes('changing')) {
         const panel = document.querySelector('.panel');

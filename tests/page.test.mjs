@@ -95,7 +95,7 @@ async function layoutSetup() {
   }
   const window = {
     innerWidth: 800, innerHeight: 600, devicePixelRatio: 1.25, scrollX: 0, scrollY: 0,
-    getComputedStyle: (node) => ({ position: 'static', display: 'block', visibility: 'visible', ...node.computed }),
+    getComputedStyle: (node) => ({ position: 'static', display: 'block', visibility: 'visible', transform: 'none', rotate: 'none', scale: 'none', ...node.computed }),
     addEventListener() {}, removeEventListener() {},
     scrollTo({ left, top }) { window.scrollX = left; window.scrollY = top; },
   };
@@ -812,6 +812,13 @@ test('adoptPanel names the surface: the root, one panel, or only the screen', as
     ['a root that scrolls vertically', 'none', (e) => { panelIn(e); e.root.scrollHeight = 700; }],
     ['a panel that a shorter ancestor clips', 'screen', (e) => panelIn(e, { parentElement: ancestor(e, [0, 0, 800, 400]) })],
     ['a panel that is scaled', 'screen', (e) => panelIn(e, { offsetWidth: 300, offsetHeight: 256 })],
+    ['a panel that is flipped', 'screen', (e) => panelIn(e, { computed: { overflowY: 'auto', transform: 'matrix(1, 0, 0, -1, 0, 0)' } })],
+    ['a panel that the scale property flips', 'screen', (e) => panelIn(e, { computed: { overflowY: 'auto', scale: '1 -1' } })],
+    ['a panel under an ancestor turned upside down', 'screen', (e) => panelIn(e, { parentElement: ancestor(e, [0, 0, 800, 600], { overflowX: 'visible', overflowY: 'visible', rotate: '180deg' }) })],
+    ['a panel under an ancestor in 3D', 'screen', (e) => panelIn(e, { parentElement: ancestor(e, [0, 0, 800, 600], { overflowX: 'visible', overflowY: 'visible',
+      transform: 'matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 5, 1)' }) })],
+    ['a panel that is only shifted', 'panel', (e) => panelIn(e, { computed: { overflowY: 'auto', transform: 'matrix(1, 0, 0, 1, 0, 12)' },
+      parentElement: ancestor(e, [0, 0, 800, 600], { overflowX: 'visible', overflowY: 'visible', transform: 'matrix(1, 0, 0, 1, -4, 0)', rotate: '0deg', scale: '1' }) })],
   ]) {
     const scene = await layoutSetup();
     const found = setup(scene);
@@ -871,6 +878,7 @@ test('a panel that stops being stitchable cannot be measured, and the released s
     ['a root that starts to scroll vertically', (env) => { env.root.scrollHeight = 700; }],
     ['a root that starts to scroll sideways', (env) => { env.root.scrollWidth = 900; }],
     ['a panel that is scaled', (env, panel) => { panel.offsetHeight = 256; }],
+    ['a panel that is flipped', (env, panel) => { panel.computed = { overflowY: 'auto', transform: 'matrix(1, 0, 0, -1, 0, 0)' }; }],
     ['a panel that leaves the screen', (env, panel) => { panel.getBoundingClientRect = () => ({ left: -20, top: 56, right: 580, bottom: 568, width: 600, height: 512 }); }],
     ['a panel that an ancestor starts to clip', (env, panel) => { panel.parentElement = ancestor(env, [0, 0, 800, 400]); }],
   ]) {

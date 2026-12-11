@@ -62,6 +62,7 @@ const setState = (patch) => { window.__longformSmoke = { ...(window.__longformSm
     unsubscribe = client.subscribe(check);
     if (['ready-to-deliver','failed','expired','cancelled'].includes(client.snapshot().phase)) unsubscribe();
   });
+  const { notice } = client.snapshot();
   const { blob, transferId } = await client.artifact();
   const [memory] = await chrome.scripting.executeScript({ target: { tabId: tab.id },
     args: [blob.size], func: (pngBytes) => {
@@ -77,10 +78,13 @@ const setState = (patch) => { window.__longformSmoke = { ...(window.__longformSm
   await client.commit(transferId);
   Longform.delivery.save(blob, filename);
   await client.result(transferId, 'success');
-  setState({ durationMs: Math.round(performance.now() - started), estimatedMemory: memory.result, artifact: { byteSize: blob.size, delivery: 'download' }, filename, status: 'success', success: true, targetTabId: tab.id, targetWindowId: tab.windowId });
+  setState({ durationMs: Math.round(performance.now() - started), notice, estimatedMemory: memory.result, artifact: { byteSize: blob.size, delivery: 'download' }, filename, status: 'success', success: true, targetTabId: tab.id, targetWindowId: tab.windowId });
   client.disconnect();
 })().catch((error) => setState({ error: error.message || 'Smoke capture failed', errorCode: error.code, status: 'error', success: false }));
 `;
+// Solid colours unique to tests/fixtures/inner-scroller.html.
+const innerColors = { topBar: [30, 58, 138], folders: [15, 118, 110], toolbar: [245, 158, 11], message: [236, 229, 213], marker: [255, 59, 138], statusBar: [124, 45, 18], notice: [124, 58, 237], icon: [8, 145, 178] };
+const innerPageBackground = [247, 244, 234];
 function recordCheckpoint(checkpoints, name, payload = {}) {
   checkpoints.push({
     name,
@@ -211,6 +215,9 @@ async function writeReport(payload, targetPath = reportPath) {
   await writeFile(targetPath, `${JSON.stringify(payload, null, 2)}\n`);
 }
 
+// The preserved baseline report predates these fixtures.
+const sinceBaseline = new Set(['inner-scroller', 'inner-scroller-changing']);
+
 async function compareBaseline(captureResults) {
   if (!captureResults.length) return null;
   let baseline;
@@ -219,7 +226,7 @@ async function compareBaseline(captureResults) {
   return { available: true,
     method: 'Load-to-success wall time; same conservative current memory model applied to baseline dimensions/PNG bytes. Estimates are not browser RSS measurements.',
     tradeoff: 'The new path adds finite-content preparation with two stable samples 150ms apart, exact coverage validation, restoration before encoding, and verified chunk transfer. Most fixtures take longer because of that work. Both paths include browser scheduling and cold-start variation; single-run speedups cannot be attributed to one mechanism. Estimates compare output geometry under the same current model, not historical browser RSS.',
-    fixtures: captureResults.map((current) => {
+    fixtures: captureResults.filter((current) => !sinceBaseline.has(current.label)).map((current) => {
       const previous = baseline.captureResults.find((result) => result.label === current.label);
       assert.ok(previous, `Baseline contains ${current.label}`);
       const elapsed = (report, label) => Date.parse(report.checkpoints.find((event) => event.name === `${label}.capture.succeeded`).at)
@@ -242,13 +249,13 @@ async function compareBaseline(captureResults) {
 const checkpoints = [];
 const harnessDiagnostics = [];
 
-async function inspectCapture(browserContext, pngPath, { checkRightEdge = false, pixelRegions = [], colors = [] } = {}) {
+async function inspectCapture(browserContext, pngPath, { checkRightEdge = false, pixelRegions = [], colors = [], named = {} } = {}) {
   const data = await readFile(pngPath);
   const dataUrl = `data:image/png;base64,${data.toString('base64')}`;
   const page = await browserContext.newPage();
 
   try {
-    return await page.evaluate(async ({ source, checkRightEdge: shouldCheckRightEdge, pixelRegions, colors }) => {
+    return await page.evaluate(async ({ source, checkRightEdge: shouldCheckRightEdge, pixelRegions, colors, named }) => {
       const image = new Image();
       image.src = source;
       await image.decode();
@@ -306,6 +313,21 @@ async function inspectCapture(browserContext, pngPath, { checkRightEdge = false,
         rightEdgeRatio = edgePixels ? pageBackgroundPixels / edgePixels : 0;
       }
 
+      const rowsOf = (color) => {
+        const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+        let firstRow = -1, lastRow = -1, halfFilledRows = 0, matchingPixels = 0;
+        for (let y = 0; y < canvas.height; y++) {
+          let count = 0;
+          for (let x = 0; x < canvas.width; x++) {
+            const i = (y * canvas.width + x) * 4;
+            if (color.every((channel, index) => Math.abs(channel - data[i + index]) <= 8)) count++;
+          }
+          if (count) { if (firstRow < 0) firstRow = y; lastRow = y; matchingPixels += count; }
+          if (count * 2 >= canvas.width) halfFilledRows++;
+        }
+        return { firstRow, lastRow, halfFilledRows, matchingPixels };
+      };
+
       return {
         width: canvas.width,
         height: canvas.height,
@@ -313,20 +335,8 @@ async function inspectCapture(browserContext, pngPath, { checkRightEdge = false,
         markerPixels,
         markerRatio: sampledPixels ? markerPixels / sampledPixels : 0,
         rightEdgeRatio,
-        colorRows: colors.map((color) => {
-          const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
-          let firstRow = -1, lastRow = -1, halfFilledRows = 0, matchingPixels = 0;
-          for (let y = 0; y < canvas.height; y++) {
-            let count = 0;
-            for (let x = 0; x < canvas.width; x++) {
-              const i = (y * canvas.width + x) * 4;
-              if (color.every((channel, index) => Math.abs(channel - data[i + index]) <= 8)) count++;
-            }
-            if (count) { if (firstRow < 0) firstRow = y; lastRow = y; matchingPixels += count; }
-            if (count * 2 >= canvas.width) halfFilledRows++;
-          }
-          return { firstRow, lastRow, halfFilledRows, matchingPixels };
-        }),
+        colorRows: colors.map(rowsOf),
+        namedRows: Object.fromEntries(Object.entries(named).map(([name, color]) => [name, rowsOf(color)])),
         pixelRegions: pixelRegions.map((region) => {
           const left = Math.max(0, Math.floor(region.left)); const top = Math.max(0, Math.floor(region.top));
           const width = Math.min(canvas.width - left, Math.ceil(region.width));
@@ -337,10 +347,50 @@ async function inspectCapture(browserContext, pngPath, { checkRightEdge = false,
           return { ...region, matchingPixels };
         }),
       };
-    }, { source: dataUrl, checkRightEdge, pixelRegions, colors });
+    }, { source: dataUrl, checkRightEdge, pixelRegions, colors, named });
   } finally {
     await page.close();
   }
+}
+
+async function prepareInnerScroller(page, { selector, scrollTop }) {
+  return page.evaluate(async ({ selector, scrollTop }) => {
+    const panel = document.querySelector(selector);
+    panel.scrollTop = scrollTop;
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const box = (query) => { const { left, top, right, bottom } = document.querySelector(query).getBoundingClientRect(); return { left, top, right, bottom }; };
+    return { scrolled: panel.scrollTop, range: panel.scrollHeight - panel.clientHeight, pixelRatio: devicePixelRatio,
+      topBar: box('.topbar'), folders: box('.folders'), toolbar: box('.toolbar'), statusBar: box('.statusbar'), notice: box('.notice'), panel: box(selector),
+      markerGap: parseFloat(getComputedStyle(document.querySelector('[data-longform-end-marker]')).marginBottom),
+      iconArea: [...document.querySelectorAll('.icon')].reduce((total, icon) => total + icon.getBoundingClientRect().width * icon.getBoundingClientRect().height, 0),
+      messages: [...document.querySelectorAll('.message')].reduce((total, message) => ({ count: total.count + 1, height: total.height + message.getBoundingClientRect().height }), { count: 0, height: 0 }) };
+  }, { selector, scrollTop });
+}
+
+function checkInnerScroller({ label, screenOnly, scene, capture, viewport }) {
+  const { width, height, namedRows: rows } = capture; const scale = scene.pixelRatio;
+  const area = (box) => (box.right - box.left) * (box.bottom - box.top) * scale * scale;
+  assert.equal(width, viewport.width * scale, `${label} is one screen wide`);
+  assert.equal(height, Math.round((viewport.height + (screenOnly ? 0 : scene.range)) * scale),
+    screenOnly ? `${label} is one screen high` : `${label} is the screen plus the panel scroll range high`);
+  for (const [name, box] of [['topBar', scene.topBar], ['folders', scene.folders], ['toolbar', scene.toolbar], ['notice', scene.notice]]) {
+    const found = rows[name];
+    assert.ok(found.lastRow < viewport.height * scale, `${label} ${name} is drawn once, inside the first screen, last row ${found.lastRow}`);
+    assert.ok(Math.abs(found.firstRow - Math.floor(box.top * scale)) <= 1, `${label} ${name} starts at its position, first row ${found.firstRow}`);
+    assert.ok(found.matchingPixels >= 0.9 * area(box) && found.matchingPixels <= area(box), `${label} ${name} is whole and not repeated, ${found.matchingPixels} pixels`);
+  }
+  for (const name of ['topBar', 'toolbar']) assert.ok(rows[name].halfFilledRows >= Math.floor((scene[name].bottom - scene[name].top) * scale) - 4, `${label} ${name} is one band, ${rows[name].halfFilledRows} full rows`);
+  const status = rows.statusBar;
+  assert.ok(status.firstRow >= height - Math.ceil((scene.statusBar.bottom - scene.statusBar.top) * scale) - 1 && status.lastRow >= height - 2,
+    `${label} status bar is at the very bottom, rows ${status.firstRow} to ${status.lastRow} of ${height}`);
+  assert.ok(status.matchingPixels >= 0.9 * area(scene.statusBar) && status.matchingPixels <= area(scene.statusBar), `${label} status bar is whole and not repeated, ${status.matchingPixels} pixels`);
+  if (screenOnly) return assert.equal(rows.marker.matchingPixels, 0, `${label} shows no end marker, only the visible screen`);
+  assert.ok(Math.abs(rows.message.halfFilledRows - scene.messages.height * scale) <= 6,
+    `${label} has ${scene.messages.count} messages, ${scene.messages.height}px in all, ${rows.message.halfFilledRows} rows`);
+  assert.ok(rows.message.lastRow < rows.marker.firstRow, `${label} ends with the marker`);
+  assert.ok(rows.icon.matchingPixels >= 0.9 * scene.iconArea * scale * scale && rows.icon.matchingPixels <= scene.iconArea * scale * scale,
+    `${label} keeps the icon of every message, ${rows.icon.matchingPixels} pixels`);
+  assert.ok(Math.abs(status.firstRow - rows.marker.lastRow - 1 - scene.markerGap * scale) <= 3, `${label} marker ends its margin above the status bar, last row ${rows.marker.lastRow}`);
 }
 
 async function runCaptureTarget({
@@ -352,6 +402,7 @@ async function runCaptureTarget({
   checkRightEdge = false,
   requireFooterMarker = false,
   colorChecks = [],
+  inner = null,
 }) {
   const targetUrl = new URL(route, baseUrl).href;
   const targetPage = await browserContext.newPage();
@@ -387,6 +438,11 @@ async function runCaptureTarget({
     return { left: rect.left + scrollX, right: rect.right + scrollX, top: rect.top + scrollY, bottom: rect.bottom + scrollY };
   }), colorChecks);
 
+  const scene = inner && await prepareInnerScroller(targetPage, inner);
+  if (inner) assert.equal(scene.scrolled, inner.scrollTop, `${label} fixture scrolls its panel`);
+  const pageState = (panelSelector) => targetPage.evaluate((selector) => ({ x: scrollX, y: scrollY, panelTop: selector ? document.querySelector(selector).scrollTop : null,
+    styles: [...document.querySelectorAll('*')].map((node) => node.getAttribute('style')) }), panelSelector);
+
   recordCheckpoint(checkpoints, `${label}.loaded`, pageMetrics);
 
   const harnessPage = await browserContext.newPage();
@@ -407,7 +463,7 @@ async function runCaptureTarget({
 
   const requestedFilename = `longform-capture-smoke-${label}.png`;
   let downloadObserved = false;
-  const originalState = await targetPage.evaluate(() => ({ x: scrollX, y: scrollY, styles: [...document.querySelectorAll('*')].map((node) => node.getAttribute('style')) }));
+  const originalState = await pageState(inner?.selector);
   const downloadPromise = harnessPage.waitForEvent('download', { timeout: 45000 }).then((download) => { downloadObserved = true; return download; });
   downloadPromise.catch(() => {});
   const harnessUrl = `chrome-extension://${extensionId}/smoke.html?targetUrl=${encodeURIComponent(targetUrl)}&filename=${encodeURIComponent(requestedFilename)}`;
@@ -429,7 +485,7 @@ async function runCaptureTarget({
     });
     if (label === 'near-limit' && smokeResult?.errorCode === 'page-too-large') {
       assert.equal(downloadObserved, false, 'Memory rejection produces no output');
-      assert.deepEqual(await targetPage.evaluate(() => ({ x: scrollX, y: scrollY, styles: [...document.querySelectorAll('*')].map((node) => node.getAttribute('style')) })), originalState, 'Memory rejection restores page');
+      assert.deepEqual(await pageState(inner?.selector), originalState, 'Memory rejection restores page');
       await harnessPage.close(); await targetPage.close();
       return { label, pageMetrics, smokeResult, safelyRejected: true, output: false, restored: true };
     }
@@ -437,6 +493,13 @@ async function runCaptureTarget({
       `Capture failed for ${label}: ${smokeResult?.error || 'Unknown smoke failure'}`
     );
   }
+
+  const screenOnly = Boolean(inner?.screenOnly);
+  assert.equal(smokeResult.notice, screenOnly ? 'visible-screen-only' : null,
+    screenOnly ? `${label} says only the visible screen was captured` : `${label} publishes no notice`);
+  // Removing the last inline property leaves an empty style attribute; empty counts as absent.
+  const settled = (state) => ({ ...state, styles: state.styles.map((style) => style || null) });
+  if (inner) assert.deepEqual(settled(await pageState(inner.selector)), settled(originalState), `${label} puts the panel scroll position and every style attribute back`);
 
   recordCheckpoint(checkpoints, `${label}.capture.succeeded`, {
     artifactByteSize: smokeResult?.artifact?.byteSize,
@@ -453,8 +516,12 @@ async function runCaptureTarget({
   await download.saveAs(artifactCopyPath);
   const downloadedPngInfo = await stat(artifactCopyPath);
 
-  const footerMarker = await inspectCapture(browserContext, artifactCopyPath, { checkRightEdge, pixelRegions: pageMetrics.pixelRegions,
-    colors: colorChecks.map(({ color }) => color) });
+  const textRegions = screenOnly ? [] : pageMetrics.pixelRegions;
+  // Panel mode never draws these, so they keep the canvas's page-background fill.
+  const besideRegions = inner && !screenOnly ? [{ left: 0, top: pageMetrics.viewportHeight, width: scene.panel.left,
+    height: scene.panel.bottom + scene.range - pageMetrics.viewportHeight, color: innerPageBackground }] : [];
+  const footerMarker = await inspectCapture(browserContext, artifactCopyPath, { checkRightEdge, pixelRegions: [...textRegions, ...besideRegions],
+    colors: colorChecks.map(({ color }) => color), named: inner ? innerColors : {} });
   const pngDimensions = {
     height: footerMarker.height,
     width: footerMarker.width,
@@ -479,8 +546,12 @@ async function runCaptureTarget({
     assert.ok(rows.lastRow >= Math.floor(box.bottom * scale) - 3, `${where} is not cut short by the next tile, last row ${rows.lastRow}`);
     assert.ok(rows.matchingPixels >= 0.95 * (box.right - box.left) * (box.bottom - box.top) * scale * scale, `${where} is complete, ${rows.matchingPixels} pixels`);
   });
-  for (const region of footerMarker.pixelRegions) assert.ok(region.matchingPixels >= 10,
+  if (inner) checkInnerScroller({ label, screenOnly, scene, capture: footerMarker,
+    viewport: { width: pageMetrics.viewportWidth, height: pageMetrics.viewportHeight } });
+  for (const region of footerMarker.pixelRegions.slice(0, textRegions.length)) assert.ok(region.matchingPixels >= 10,
     `${label} contains expected text-color pixels in interior region at ${region.top}`);
+  for (const region of footerMarker.pixelRegions.slice(textRegions.length)) assert.ok(region.matchingPixels >= 0.99 * region.width * region.height,
+    `${label} shows page background beside the panel, ${region.matchingPixels} of ${region.width * region.height} pixels`);
 
   recordCheckpoint(checkpoints, `${label}.artifact.saved`, {
     artifactPath: artifactCopyPath,
@@ -684,6 +755,8 @@ try {
     ['horizontal-overflow', '/tests/fixtures/horizontal-overflow.html'],
     ['near-limit', '/tests/fixtures/near-limit.html'],
     ['smooth-marquee', '/tests/fixtures/smooth-marquee.html'],
+    ['inner-scroller', '/tests/fixtures/inner-scroller.html', { selector: '.panel', scrollTop: 300 }],
+    ['inner-scroller-changing', '/tests/fixtures/inner-scroller.html?changing', { selector: '.panel', scrollTop: 300, screenOnly: true }],
   ];
   const captureResults = [];
   // Solid colours unique to tests/fixtures/sticky-elements.html.
@@ -694,15 +767,16 @@ try {
     { name: 'bottom bar', selector: '.bar', color: [139, 195, 74], expect: 'absent' },
   ] };
 
-  for (const [label, route] of process.argv.some((arg) => ['--popup', '--reliability', '--popup-reliability'].includes(arg)) ? [] : captureTargets) {
+  for (const [label, route, inner] of process.argv.some((arg) => ['--popup', '--reliability', '--popup-reliability'].includes(arg)) ? [] : captureTargets) {
     captureResults.push(await runCaptureTarget({
       baseUrl,
       browserContext,
       extensionId,
       label,
       checkRightEdge: label === 'no-scrollbar',
-      requireFooterMarker: true,
+      requireFooterMarker: !inner?.screenOnly,
       colorChecks: colorChecks[label] || [],
+      inner,
       route,
     }));
   }

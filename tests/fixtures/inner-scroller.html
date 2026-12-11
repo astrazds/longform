@@ -39,12 +39,30 @@
       }
 
       .panel {
+        overflow-x: hidden;
         overflow-y: auto;
         background: #fffdf7;
       }
 
+      /* Overflow that nobody can scroll to: a strip the panel clips, and a drawer the viewport clips. */
+      .bleed {
+        width: 200%;
+        height: 1px;
+        margin-bottom: -1px;
+      }
+
+      .drawer {
+        position: absolute;
+        top: 0;
+        left: 100%;
+        width: 300px;
+        height: 100%;
+        background: #111827;
+      }
+
       .toolbar {
         position: sticky;
+        z-index: 1;
         top: 0;
         padding: 8px 24px;
         background: #f59e0b;
@@ -55,10 +73,20 @@
       }
 
       .message {
+        position: relative;
         height: 300px;
         margin: 24px;
         padding: 24px;
         background: #ece5d5;
+      }
+
+      /* An icon as apps draw them: an absolutely positioned SVG box that scrolls with its message. */
+      .icon {
+        position: absolute;
+        top: 24px;
+        right: 24px;
+        width: 32px;
+        height: 32px;
       }
 
       .end-marker {
@@ -74,6 +102,16 @@
         color: #ffffff;
         font-size: 14px;
       }
+
+      /* Like a cookie notice: a child of body, over the panel's top right, and not part of its scroll. */
+      .notice {
+        position: absolute;
+        top: 120px;
+        right: 24px;
+        width: 200px;
+        height: 64px;
+        background: #7c3aed;
+      }
     </style>
   </head>
   <body>
@@ -86,15 +124,25 @@
     </nav>
     <main class="panel">
       <div class="toolbar">Panel toolbar</div>
+      <div class="bleed"></div>
       <h1>Messages</h1>
-      <div class="message">Message 1</div>
-      <div class="message">Message 2</div>
-      <div class="message">Message 3</div>
-      <div class="message">Message 4</div>
-      <div class="message">Message 5</div>
-      <div class="message">Message 6</div>
+      <div class="message">Message 1<svg class="icon" viewBox="0 0 1 1"><rect width="1" height="1" fill="#0891b2"/></svg></div>
+      <div class="message">Message 2<svg class="icon" viewBox="0 0 1 1"><rect width="1" height="1" fill="#0891b2"/></svg></div>
+      <div class="message">Message 3<svg class="icon" viewBox="0 0 1 1"><rect width="1" height="1" fill="#0891b2"/></svg></div>
+      <div class="message">Message 4<svg class="icon" viewBox="0 0 1 1"><rect width="1" height="1" fill="#0891b2"/></svg></div>
+      <div class="message">Message 5<svg class="icon" viewBox="0 0 1 1"><rect width="1" height="1" fill="#0891b2"/></svg></div>
+      <div class="message">Message 6<svg class="icon" viewBox="0 0 1 1"><rect width="1" height="1" fill="#0891b2"/></svg></div>
       <div class="end-marker" data-longform-end-marker></div>
     </main>
     <footer class="statusbar">Status bar</footer>
+    <div class="notice"></div>
+    <aside class="drawer"></aside>
+    <script>
+      // ?changing: mutate the DOM on every panel scroll so the capture sees an unstable page.
+      if (location.search.includes('changing')) {
+        const panel = document.querySelector('.panel');
+        panel.addEventListener('scroll', () => panel.setAttribute('data-scrolled', panel.scrollTop));
+      }
+    </script>
   </body>
 </html>

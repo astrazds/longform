@@ -23,10 +23,14 @@ class Style {
   get color() { return this.getPropertyValue('color'); }
 }
 
-async function setup({ suspendedPaint = false, elements = 2 } = {}) {
+// A pinned element and the box it occupies when the page is at scroll 0,0.
+const pinned = (position, rect = {}, computed = {}) => ({ style: new Style(), position, ...computed,
+  getBoundingClientRect: () => ({ left: 0, right: 800, top: 0, bottom: 0, ...rect, width: (rect.right ?? 800) - (rect.left ?? 0), height: (rect.bottom ?? 0) - (rect.top ?? 0) }) });
+
+async function setup({ suspendedPaint = false, elements = 2, pinnedElements } = {}) {
   const root = { style: new Style(), scrollWidth: 1600, scrollHeight: 2000, clientWidth: 800, clientHeight: 600 };
   const body = { style: new Style() };
-  const sticky = Array.from({ length: elements }, () => ({ style: new Style(), position: 'fixed' }));
+  const sticky = pinnedElements || Array.from({ length: elements }, () => ({ style: new Style(), position: 'fixed' }));
   const listeners = new Map();
   const nodes = [];
   const frames = [];
@@ -34,7 +38,7 @@ async function setup({ suspendedPaint = false, elements = 2 } = {}) {
   let removes = 0;
   const window = {
     scrollX: 17.5, scrollY: 96.25, innerWidth: 800, innerHeight: 600, devicePixelRatio: 1.25,
-    getComputedStyle: (element) => ({ position: element.position || 'static' }),
+    getComputedStyle: (element) => ({ position: element.position || 'static', top: element.top ?? 'auto', bottom: element.bottom ?? 'auto' }),
     addEventListener(name, callback) { listeners.set(name, callback); },
     removeEventListener(name, callback) { if (listeners.get(name) === callback) listeners.delete(name); },
     scrollTo(x, y) {
@@ -642,3 +646,75 @@ for (const fails of [false, true]) {
     assert.equal(env.nodes.length, 0);
   });
 }
+
+// The viewport is 800x600. Only chrome that belongs to the first screen comes back.
+test('reveal shows page-top bars and in-flow sticky boxes and keeps other pinned elements hidden', async () => {
+  const topBar = pinned('fixed', { top: 0, bottom: 60 });
+  const bottomWidget = pinned('fixed', { top: 520, bottom: 580, left: 700, right: 780 });
+  const overlay = pinned('fixed', { top: 0, bottom: 600 });
+  const rail = pinned('fixed', { top: 0, bottom: 600, left: 0, right: 100 });
+  const empty = pinned('fixed', { top: 0, bottom: 0 });
+  const inFlow = pinned('sticky', { top: 60, bottom: 120 }, { top: '0px' });
+  const bottomBar = pinned('sticky', { top: 552, bottom: 600 }, { bottom: '0px' });
+  const offscreen = pinned('sticky', { top: 900, bottom: 960 }, { top: '0px' });
+  const env = await setup({ pinnedElements: [topBar, bottomWidget, overlay, rail, empty, inFlow, bottomBar, offscreen] });
+  const tx = env.page.beginTransaction(env.ctx);
+  await tx.prepare();
+  for (const element of env.sticky) assert.equal(element.style.visibility, 'hidden');
+  assert.equal(await tx.reveal(), 2);
+  assert.deepEqual(env.sticky.map((element) => element.style.visibility === ''),
+    [true, false, false, false, false, true, false, false]);
+  assert.equal((await tx.restore()).ok, true);
+  for (const element of env.sticky) assert.equal(element.style.visibility, '');
+});
+
+test('conceal and a second prepare hide revealed elements again', async () => {
+  const env = await setup({ pinnedElements: [pinned('fixed', { top: 0, bottom: 60 }), pinned('sticky', { top: 60, bottom: 120 }, { top: '0px' })] });
+  const tx = env.page.beginTransaction(env.ctx);
+  await tx.prepare();
+  assert.equal(await tx.reveal(), 2);
+  assert.equal(await tx.reveal(), 0, 'shown elements are not revealed twice');
+  await tx.conceal();
+  assert.deepEqual(env.sticky.map((element) => element.style.visibility), ['hidden', 'hidden']);
+  assert.equal(await tx.reveal(), 2);
+  env.ctx.attempt = 2;
+  await tx.prepare();
+  assert.deepEqual(env.sticky.map((element) => element.style.visibility), ['hidden', 'hidden']);
+  assert.equal((await tx.restore()).ok, true);
+});
+
+test('restoring a revealed element returns its original inline value', async () => {
+  const forced = pinned('fixed', { top: 0, bottom: 60 });
+  forced.style.setProperty('visibility', 'visible', 'important');
+  const collapsed = pinned('fixed', { top: 0, bottom: 60 });
+  collapsed.style.setProperty('visibility', 'collapse');
+  const plain = pinned('sticky', { top: 0, bottom: 60 }, { top: '0px' });
+  plain.style.setProperty('color', 'blue');
+  const env = await setup({ pinnedElements: [forced, collapsed, plain] });
+  const tx = env.page.beginTransaction(env.ctx);
+  await tx.prepare();
+  assert.equal(await tx.reveal(), 3);
+  const inline = () => [forced, collapsed, plain].map(({ style }) => [style.visibility, style.getPropertyPriority('visibility')]);
+  assert.deepEqual(inline(), [['visible', 'important'], ['collapse', ''], ['', '']]);
+  const result = await tx.restore();
+  assert.deepEqual([result.ok, [...result.conflicts]], [true, []]);
+  assert.deepEqual(inline(), [['visible', 'important'], ['collapse', ''], ['', '']]);
+  assert.equal(plain.style.color, 'blue');
+  assert.equal(plain.style.length, 1);
+});
+
+test('a page edit while elements are shown is a conflict and survives restoration', async () => {
+  const edited = pinned('fixed', { top: 0, bottom: 60 });
+  const untouched = pinned('fixed', { top: 0, bottom: 60 });
+  const env = await setup({ pinnedElements: [edited, untouched] });
+  const tx = env.page.beginTransaction(env.ctx);
+  await tx.prepare();
+  await tx.reveal();
+  edited.style.setProperty('visibility', 'collapse', 'important');
+  await assert.rejects(tx.conceal(), { code: 'preparation-changed' });
+  const result = await tx.restore();
+  assert.deepEqual([...result.conflicts], ['visibility']);
+  assert.equal(edited.style.visibility, 'collapse');
+  assert.equal(edited.style.getPropertyPriority('visibility'), 'important');
+  assert.equal(untouched.style.length, 0);
+});

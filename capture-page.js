@@ -324,6 +324,7 @@
    * @typedef {{ok: boolean, conflicts: readonly string[], failures: readonly string[]}} CleanupResult
    * @param {object} ctx Session context; cleanup deliberately never checkpoints.
    * @returns {{prepare(): Promise<void>, scrollTo(x: number, y: number): Promise<void>,
+   *   reveal(): Promise<number>, conceal(): Promise<void>,
    *   restore(): Promise<CleanupResult>, restoreSync(): CleanupResult}}
    */
   function beginTransaction(ctx) {
@@ -379,7 +380,7 @@
         && [...record.addedNodes, ...record.removedNodes].length === 1
         && [...record.addedNodes, ...record.removedNodes][0] === node);
 
-    function installProperty(element, property, value, policy = false) {
+    function installProperty(element, property, value, policy = false, pinned) {
       checkpoint();
       if (properties.get(element)?.has(property)) return;
       const { style } = element;
@@ -391,12 +392,45 @@
       styleMutation(element, () => style.setProperty(property, value, 'important'));
       // Journal immediately after each successful mutation, before any further
       // page access can throw or cause reentrant cancellation.
-      const entry = { element, style, property, previous, policy, value, priority: 'important' };
+      // A pinned entry is hidden (shown: false) or shows its previous inline
+      // value (shown: true); value and priority always hold what we expect to read.
+      const entry = { element, style, property, previous, policy, value, priority: 'important', pinned, shown: false };
       journal.push(entry);
       if (!properties.has(element)) properties.set(element, new Set());
       properties.get(element).add(property);
       entry.value = style.getPropertyValue(property);
       entry.priority = style.getPropertyPriority(property);
+    }
+
+    function setShown(entry, shown) {
+      checkpoint();
+      const { element, style, property, previous } = entry;
+      styleMutation(element, () => {
+        if (!shown) style.setProperty(property, 'hidden', 'important');
+        else if (previous.present) style.setProperty(property, previous.value, previous.priority);
+        else style.removeProperty(property);
+      });
+      // Journal the expected value first, as installProperty does, then read it back.
+      entry.shown = shown;
+      entry.value = shown ? previous.value : 'hidden';
+      entry.priority = shown ? previous.priority : 'important';
+      entry.value = style.getPropertyValue(property);
+      entry.priority = style.getPropertyPriority(property);
+    }
+
+    const hideShown = () => { for (const entry of journal) if (entry.shown) setShown(entry, false); };
+
+    // Measured with the page at scroll 0,0. Fixed bars in the top half and
+    // sticky boxes that are not bottom-anchored belong to the first screen.
+    function atPageTop({ element, pinned }) {
+      const rect = element.getBoundingClientRect();
+      if (!(rect.width > 0 && rect.height > 0)) return false;
+      if (pinned === 'fixed') {
+        return rect.top >= -0.5 && rect.bottom <= window.innerHeight / 2 && rect.right > 0 && rect.left < window.innerWidth;
+      }
+      const style = window.getComputedStyle(element);
+      return rect.bottom > 0.5 && rect.top < window.innerHeight - 0.5 && rect.right > 0.5
+        && rect.left < window.innerWidth - 0.5 && !(style.top === 'auto' && style.bottom !== 'auto');
     }
 
     function restoreSync() {
@@ -459,6 +493,7 @@
         const attempt = ctx.attempt;
         checkpoint(attempt);
         verifyPreparation();
+        hideShown();
         if (!prepared) {
           prepared = true;
           const targets = new Set([document.documentElement, document.body, document.scrollingElement].filter(Boolean));
@@ -487,8 +522,33 @@
         for (const element of document.querySelectorAll('*')) {
           checkpoint();
           const position = window.getComputedStyle(element).position;
-          if (position === 'fixed' || position === 'sticky') installProperty(element, 'visibility', 'hidden');
+          if (position === 'fixed' || position === 'sticky') installProperty(element, 'visibility', 'hidden', false, position);
         }
+        await waitForPaint();
+        checkpoint(attempt);
+        verifyPreparation();
+      },
+      /** Shows page-top pinned elements again; the caller guarantees scroll 0,0. */
+      async reveal() {
+        const attempt = ctx.attempt;
+        checkpoint(attempt);
+        verifyPreparation();
+        let revealed = 0;
+        for (const entry of journal) {
+          if (!entry.pinned || entry.shown || !atPageTop(entry)) continue;
+          setShown(entry, true);
+          revealed++;
+        }
+        await waitForPaint();
+        checkpoint(attempt);
+        verifyPreparation();
+        return revealed;
+      },
+      async conceal() {
+        const attempt = ctx.attempt;
+        checkpoint(attempt);
+        verifyPreparation();
+        hideShown();
         await waitForPaint();
         checkpoint(attempt);
         verifyPreparation();

@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Longform Fixture - Inner Scroller</title>
+    <style>
+      html, body {
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+      }
+
+      body {
+        display: grid;
+        grid-template: 56px 1fr 32px / 220px 1fr;
+        background: #f7f4ea;
+        color: #20201c;
+        font: 16px/1.55 system-ui, sans-serif;
+      }
+
+      .topbar {
+        grid-column: 1 / -1;
+        padding: 14px 24px;
+        background: #1e3a8a;
+        color: #ffffff;
+      }
+
+      /* A second scroller that is too narrow to be the page's content. */
+      .folders {
+        overflow-y: auto;
+        background: #0f766e;
+        color: #ffffff;
+      }
+
+      .folders div {
+        height: 64px;
+        padding: 0 24px;
+      }
+
+      .panel {
+        overflow-y: auto;
+        background: #fffdf7;
+      }
+
+      .toolbar {
+        position: sticky;
+        top: 0;
+        padding: 8px 24px;
+        background: #f59e0b;
+      }
+
+      .panel h1 {
+        margin: 24px;
+      }
+
+      .message {
+        height: 300px;
+        margin: 24px;
+        padding: 24px;
+        background: #ece5d5;
+      }
+
+      .end-marker {
+        height: 64px;
+        margin: 24px;
+        background: #ff3b8a;
+      }
+
+      .statusbar {
+        grid-column: 1 / -1;
+        padding: 4px 24px;
+        background: #7c2d12;
+        color: #ffffff;
+        font-size: 14px;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">Inner scroller fixture</header>
+    <nav class="folders">
+      <div>Folder 1</div><div>Folder 2</div><div>Folder 3</div><div>Folder 4</div>
+      <div>Folder 5</div><div>Folder 6</div><div>Folder 7</div><div>Folder 8</div>
+      <div>Folder 9</div><div>Folder 10</div><div>Folder 11</div><div>Folder 12</div>
+      <div>Folder 13</div><div>Folder 14</div><div>Folder 15</div><div>Folder 16</div>
+    </nav>
+    <main class="panel">
+      <div class="toolbar">Panel toolbar</div>
+      <h1>Messages</h1>
+      <div class="message">Message 1</div>
+      <div class="message">Message 2</div>
+      <div class="message">Message 3</div>
+      <div class="message">Message 4</div>
+      <div class="message">Message 5</div>
+      <div class="message">Message 6</div>
+      <div class="end-marker" data-longform-end-marker></div>
+    </main>
+    <footer class="statusbar">Status bar</footer>
+  </body>
+</html>

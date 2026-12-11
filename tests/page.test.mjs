@@ -718,3 +718,40 @@ test('a page edit while elements are shown is a conflict and survives restoratio
   assert.equal(edited.style.getPropertyPriority('visibility'), 'important');
   assert.equal(untouched.style.length, 0);
 });
+
+// An 800x600 viewport. `box` is an element's border box; `scroll` its hidden content height.
+async function shell(elements, rootScrollHeight = 600) {
+  const root = { scrollHeight: rootScrollHeight, clientHeight: 600 };
+  const { page } = await loadRuntime(['capture-geometry.js', 'capture-page.js'], {
+    window: { innerWidth: 800, innerHeight: 600,
+      getComputedStyle: (element) => ({ overflowY: 'auto', visibility: 'visible', ...element.computed }) },
+    document: { documentElement: root, scrollingElement: root, querySelectorAll: () => [root, ...elements] },
+  });
+  return page;
+}
+const scroller = ({ left = 200, top = 50, right = 800, bottom = 600, overflow = 1500, ...computed } = {}) => ({
+  scrollHeight: bottom - top + overflow, clientHeight: bottom - top, computed,
+  getBoundingClientRect: () => ({ left, top, right, bottom, width: right - left, height: bottom - top }),
+});
+
+test('an app shell reports the panel that scrolls its content', async () => {
+  const panel = scroller();
+  const folders = scroller({ left: 0, right: 200 });
+  const page = await shell([folders, panel]);
+  assert.deepEqual([...page.innerScrollers()], [panel]);
+});
+
+test('a document that scrolls at the root reports no inner scroller', async () => {
+  const page = await shell([scroller()], 601);
+  assert.deepEqual([...page.innerScrollers()], []);
+});
+
+test('an inner scroller needs 50px of overflow, half the screen each way, and a scrolling overflow', async () => {
+  const kept = [scroller({ overflow: 50 }), scroller({ left: 400 }), scroller({ top: 300 }), scroller({ overflowY: 'scroll' }),
+    scroller({ left: -300, right: 400 })];
+  const dropped = [scroller({ overflow: 49 }), scroller({ left: 401 }), scroller({ top: 301 }), scroller({ overflowY: 'hidden' }),
+    scroller({ overflowY: 'visible' }), scroller({ visibility: 'hidden' }), scroller({ left: -300, right: 399 }),
+    scroller({ top: 700, bottom: 1300 })];
+  const page = await shell([...dropped, ...kept]);
+  assert.deepEqual([...page.innerScrollers()], kept);
+});

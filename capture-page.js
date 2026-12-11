@@ -56,6 +56,27 @@
     };
   }
 
+  /**
+   * The panels that scroll the content of an app shell, whose root cannot scroll:
+   * at least 50px of vertical overflow behind half the screen in each direction.
+   * Empty on a document that scrolls at the root. Shadow trees are not searched.
+   * @returns {Element[]}
+   */
+  function innerScrollers() {
+    const root = document.scrollingElement || document.documentElement;
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    if (Math.max(root.scrollHeight, root.clientHeight) > height) return [];
+    return Array.from(document.querySelectorAll('*')).filter((element) => {
+      if (element === root || element.scrollHeight - element.clientHeight < 50) return false;
+      const style = window.getComputedStyle(element);
+      if (!['auto', 'scroll'].includes(style.overflowY) || style.visibility !== 'visible') return false;
+      const rect = element.getBoundingClientRect();
+      return Math.min(width, rect.right) - Math.max(0, rect.left) >= width / 2
+        && Math.min(height, rect.bottom) - Math.max(0, rect.top) >= height / 2;
+    });
+  }
+
   const codedError = (code) => Object.assign(new Error(code), { code });
 
   function hiddenCurrentLink(record) {
@@ -582,6 +603,7 @@
 
   Longform.page = Object.freeze({
     measure: getPageMetrics,
+    innerScrollers,
     backgroundColor: getPageBackgroundColor,
     beginTransaction,
     observeLayout,

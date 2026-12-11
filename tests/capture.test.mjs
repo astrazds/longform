@@ -24,7 +24,17 @@ async function setup(options = {}) {
   const metrics = () => ({ pageWidth: options.width || 100, pageHeight: rootHeight,
     viewportWidth, viewportHeight, pixelRatio, scrollX, scrollY,
     scrollLimits: { maxScrollX: Math.max(0, (options.width || 100) - viewportWidth), maxScrollY: Math.max(0, rootHeight - viewportHeight) } });
+  const clockIntervals = options.clockIntervals ? {
+    setInterval(fn, ms) {
+      let cancel;
+      const tick = () => { cancel = clock.schedule(tick, ms); fn(); };
+      cancel = clock.schedule(tick, ms);
+      return () => cancel();
+    },
+    clearInterval(stop) { stop?.(); },
+  } : {};
   const context = await loadContext(['capture-geometry.js', 'capture-session.js', 'capture.js'], {
+    ...clockIntervals,
     window: { addEventListener(type, fn) { if (!events.has(type)) events.set(type, new Set()); events.get(type).add(fn); },
       removeEventListener(type, fn) { events.get(type)?.delete(fn); } },
     document: { visibilityState: options.hidden ? 'hidden' : 'visible',
@@ -235,6 +245,46 @@ test('worker interruption still restores page', async () => {
   assert.equal(owner.snapshot().errorCode, 'worker-interrupted');
   assert.equal(stats.restores, 1); assert.equal(stats.snapshots, 1);
   assert.deepEqual(stats.encodes, []);
+});
+
+// Chrome stops an extension service worker after 30 idle seconds, and the
+// broker's capture state dies with it. Preparation alone can outlast that.
+test('a capture never leaves the worker silent for 30 seconds, and goes quiet once it ends', async (t) => {
+  const WORKER_IDLE_LIMIT_MS = 30000;
+  const record = (env) => {
+    const sentAt = [];
+    const send = env.runtime.sendMessage;
+    env.runtime.sendMessage = (request) => { sentAt.push(env.clock.now()); return send(request); };
+    return sentAt;
+  };
+  const longestSilence = (sentAt) => Math.max(...sentAt.slice(1).map((at, index) => at - sentAt[index]));
+  await t.test('preparation of 100 seconds, then a complete capture', async () => {
+    const env = await setup({ hold: 'settle', clockIntervals: true });
+    const sentAt = record(env);
+    env.start(); await flush();
+    assert.equal(env.owner.snapshot().phase, 'preparing');
+    await env.clock.advance(100000);
+    env.pending.resolve(); await flush();
+    assert.equal(env.owner.snapshot().phase, 'ready-to-deliver');
+    assert.ok(longestSilence(sentAt) < WORKER_IDLE_LIMIT_MS, `longest silence was ${longestSilence(sentAt)} ms`);
+    const sent = sentAt.length;
+    await env.clock.advance(60000);
+    assert.equal(sentAt.length, sent, 'a finished capture sends nothing more');
+    env.owner.dispose();
+  });
+  await t.test('cancelled after 45 seconds of preparation', async () => {
+    const env = await setup({ hold: 'settle', clockIntervals: true });
+    const sentAt = record(env);
+    const { sessionId } = env.start(); await flush();
+    await env.clock.advance(45000);
+    env.owner.cancel(sessionId); await flush();
+    assert.equal(env.owner.snapshot().phase, 'cancelled');
+    assert.ok(longestSilence(sentAt) < WORKER_IDLE_LIMIT_MS, `longest silence was ${longestSilence(sentAt)} ms`);
+    const sent = sentAt.length;
+    await env.clock.advance(60000);
+    assert.equal(sentAt.length, sent, 'a cancelled capture sends nothing more');
+    env.pending.resolve(); await flush(); env.owner.dispose();
+  });
 });
 
 test('memory check precedes allocation', async () => {

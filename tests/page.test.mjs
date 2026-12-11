@@ -421,6 +421,18 @@ test('computed backgrounds settle while offscreen images do not block', async ()
   observer.dispose();
 });
 
+test('computed backgrounds load the URL the CSS string escapes stand for', async () => {
+  const env = await layoutSetup();
+  // Chrome serializes a quoted url() with backslash escapes, as on datatables.net's header icon.
+  env.body.computed = { backgroundImage: String.raw`url("data:image/svg+xml;utf8,<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\"/>"), url("a\\b\31 c.png")` };
+  const observer = env.page.observeLayout(env.tx, env.ctx);
+  try {
+    observer.sample();
+    assert.deepEqual(env.backgrounds.map((image) => image.src), [
+      'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="16"/>', String.raw`a\b1c.png`]);
+  } finally { observer.dispose(); }
+});
+
 test('retry preserves newer declarations but refuses broken suppression and fences old scroll continuations', async () => {
   const env = await setup({ suspendedPaint: true });
   env.ctx.checkpoint = (attempt = env.ctx.attempt) => {

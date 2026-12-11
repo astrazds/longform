@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Longform Fixture - Escaped Background</title>
+    <style>
+      body {
+        margin: 0;
+        background: #f4f7fb;
+        color: #142030;
+        font: 16px/1.55 system-ui, sans-serif;
+      }
+
+      /* Shown once at the top of the capture, and only then are its icons visible. */
+      header {
+        position: sticky;
+        top: 0;
+        display: flex;
+        justify-content: space-between;
+        padding: 16px 24px;
+        background: #6a1b9a;
+        color: white;
+        z-index: 5;
+      }
+
+      /* Chrome serializes this as url("...<svg xmlns=\"...\"..."), with escaped quotes. */
+      .icon {
+        width: 16px;
+        height: 16px;
+        background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="white"/></svg>');
+      }
+
+      main {
+        width: min(1100px, calc(100% - 48px));
+        margin: 0 auto;
+      }
+
+      section {
+        min-height: 640px;
+        padding: 32px 0;
+        border-bottom: 1px solid #ccd8e5;
+      }
+
+      .end-marker {
+        height: 64px;
+        background: #ff3b8a;
+      }
+    </style>
+  </head>
+  <body>
+    <header>Sticky header with an icon drawn from a quoted SVG background. <i class="icon"></i></header>
+    <main>
+      <section><h1>Escaped background fixture</h1></section>
+      <section><h2>Block 2</h2></section>
+      <section><h2>Block 3</h2></section>
+      <div class="end-marker" data-longform-end-marker></div>
+    </main>
+  </body>
+</html>

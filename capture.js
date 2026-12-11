@@ -7,6 +7,7 @@
   // Chrome stops an extension service worker after 30 idle seconds, and the
   // broker's capture state dies with it. A third of that absorbs two late ticks.
   const WORKER_KEEPALIVE_MS = 10000;
+  const revealRetryCodes = ['resource-failed', 'resource-unreadable', 'resource-timeout', 'layout-unstable', 'unstable-page'];
   const scrollKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End', ' ', 'Spacebar']);
   let pendingNativeWork = Promise.resolve();
 
@@ -203,6 +204,7 @@
       await guarded(() => pendingNativeWork); checkpoint();
       for (let attempt = 1; attempt <= 2; attempt++) {
         ctx.publish({ attempt, phase: 'preparing', section: 0, sections: 0 });
+        let exposed = false; // Pinned elements are shown, from reveal until the origin tile is drawn and concealed.
         try {
           await guarded(() => transaction.prepare()); checkpoint(attempt);
           observer ||= Longform.page.observeLayout(transaction, localCtx);
@@ -224,6 +226,14 @@
             const { x, y } = planned[section];
             await guarded(() => transaction.scrollTo(x, y)); checkpoint(attempt);
             await settleVisible(); checkpoint(attempt);
+            // Only the origin tile of the first attempt shows page-top chrome.
+            let revealed = 0;
+            if (attempt === 1 && section === 0) {
+              exposed = true;
+              revealed = await guarded(() => transaction.reveal()); checkpoint(attempt);
+              exposed = revealed > 0;
+              if (exposed) { await settleVisible(); checkpoint(attempt); }
+            }
             let actual = observer.sample();
             if (!sameLayout(frozen, actual)) throw coded('unstable-page');
             const index = tileIndex++;
@@ -241,8 +251,17 @@
               actual = observer.sample();
               if (!sameLayout(frozen, actual) || actual.scrollX !== beforeScreenshot.scrollX
                   || actual.scrollY !== beforeScreenshot.scrollY) throw coded('unstable-page');
-              coverage.add(geometry.drawCapture(drawing, tile.bitmap, metrics, actual.scrollX, actual.scrollY));
+              const drawn = geometry.drawCapture(drawing, tile.bitmap, metrics, actual.scrollX, actual.scrollY);
+              coverage.add(drawn);
+              if (exposed && drawn) {
+                // Later tiles overlap this one; they must not paint over its revealed chrome.
+                drawing.beginPath();
+                drawing.rect(0, 0, canvas.width, canvas.height);
+                drawing.rect(drawn.left, drawn.top, drawn.right - drawn.left, drawn.bottom - drawn.top);
+                drawing.clip('evenodd');
+              }
             } finally { tile.close(); }
+            if (exposed) { await guarded(() => transaction.conceal()); checkpoint(attempt); exposed = false; }
             ctx.publish({ section: section + 1 });
           }
           ctx.publish({ phase: 'validating' });
@@ -253,6 +272,11 @@
         } catch (error) {
           freeCanvas();
           checkpoint(attempt);
+          // Showing the chrome may itself be what broke the page: retry without it.
+          if (exposed && revealRetryCodes.includes(error?.code)) {
+            error = coded('unstable-page');
+            await guarded(() => transaction.conceal()).catch(() => {});
+          }
           if (!['unstable-page', 'layout-unstable'].includes(error?.code)) throw error;
           if (attempt === 2) throw coded('unstable-page');
         }

@@ -47,7 +47,6 @@
   }
   if (globalThis.location?.protocol === 'chrome-extension:') {
     globalThis.addEventListener?.('pagehide', dispose);
-    globalThis.addEventListener?.('unload', dispose);
   }
   Longform.delivery = Object.freeze({ validate, save, dispose });
 })();

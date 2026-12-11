@@ -62,8 +62,11 @@ unknown, it may already have completed; Longform never silently repeats it.
 - Capture follows a finite root document, including horizontal overflow. It
   does not traverse nested scrollers, virtualized lists, infinite feeds or iframe
   interiors.
-- Fixed and sticky elements are temporarily hidden during capture to avoid
-  repeating them in the PNG. They are restored afterward.
+- Fixed and sticky elements are temporarily hidden during capture so they do
+  not repeat down the PNG. Top bars and in-flow sticky elements appear once,
+  where they sit when the page is at the top; other pinned elements, such as
+  bottom bars and chat widgets, stay hidden. If showing them makes the page
+  unstable, the retry captures without them. All are restored afterward.
 - Very large pages can exceed the image-size limits. Longform reports a
   failure if the page is too large or it detects incomplete scroll coverage.
 - Capture allows one retry for a changed page, with 120 seconds of active work

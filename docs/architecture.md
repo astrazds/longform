@@ -39,7 +39,15 @@ bytes, page text or URLs.
 One transaction journals each temporary property and its priority immediately
 after mutation. It hides fixed/sticky elements and root scrollbars, disables
 smooth scrolling, snapping and overflow anchoring, and pauses CSS animation and
-transitions. Cleanup restores only declarations still owned by the transaction;
+transitions. Each hidden pinned entry also records its computed position and
+whether it is hidden or shows its previous inline value again; its expected
+value and priority hold what the page should read in either state. On the
+origin tile of the first attempt only, `reveal()` shows the entries that sit in
+the first screen (fixed boxes in the top half, sticky boxes not anchored to the
+bottom), the capture clips later draws away from that tile, and `conceal()`
+hides them before the next tile. `prepare()` also hides any shown entry, so a
+retry starts hidden. A resource or layout failure while entries are shown
+becomes `unstable-page`, and the retry captures without them. Cleanup restores only declarations still owned by the transaction;
 newer page writes, including `!important`, survive. Pagehide performs synchronous
 cleanup. Pending callbacks are fenced so BFCache restoration cannot resume
 stale capture work. Arbitrary page JavaScript, video and canvas drawing continue.

@@ -36,7 +36,7 @@ Use the image in a design review, page audit, QA report, or another app that acc
 FEATURES
 - Captures the whole scrollable page, not only the part on screen.
 - Joins the captured sections into one PNG.
-- Hides fixed headers, sticky bars, and scrollbars during capture so that they do not repeat down the image.
+- Shows your site's top bar and other sticky elements once at the top of the image, and hides bottom bars, chat widgets, and scrollbars so that they do not repeat down the image.
 - Saves a timestamped PNG to your downloads.
 - Copies the PNG to the clipboard when the browser supports it.
 - Gives short recovery instructions for unsupported pages, clipboard failures, and pages that are too large or cannot be captured completely.
@@ -188,7 +188,7 @@ repository versions.
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
-| Next | Not submitted | A long page whose preparation takes more than 30 seconds no longer fails with a capture-interrupted error. The popup uses Save and Copy with one contextual status message. An early clipboard rejection waits for capture cleanup before the actions are enabled again, and clipboard-only errors leave Save available. The landing page presents one download action and three manual install steps. Longform no longer requests the `clipboardWrite` permission, so Chrome shows no permission warning at install. | Draft |
+| Next | Not submitted | A long page whose preparation takes more than 30 seconds no longer fails with a capture-interrupted error. The popup uses Save and Copy with one contextual status message. An early clipboard rejection waits for capture cleanup before the actions are enabled again, and clipboard-only errors leave Save available. The landing page presents one download action and three manual install steps. Longform no longer requests the `clipboardWrite` permission, so Chrome shows no permission warning at install. Top bars and sticky headers now appear once at the top of the image instead of leaving a blank band. If showing them makes the page unstable, Longform captures again without them. | Draft |
 | 1.3.5 | Not submitted | Copy writes the PNG from the popup during the click, so the popup must stay open until the copy finishes. | Draft |
 | 1.3.4 | Not submitted | Simplified the release verification path. The package contents did not change. | Draft |
 

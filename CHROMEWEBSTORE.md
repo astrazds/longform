@@ -192,7 +192,7 @@ repository versions.
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
-| Next | Not submitted | A long page whose preparation takes more than 30 seconds no longer fails with a capture-interrupted error. The popup uses Save and Copy with one contextual status message. An early clipboard rejection waits for capture cleanup before the actions are enabled again, and clipboard-only errors leave Save available. The landing page presents one download action and three manual install steps. Longform no longer requests the `clipboardWrite` permission, so Chrome shows no permission warning at install. Top bars and sticky headers now appear once at the top of the image instead of leaving a blank band. If showing them makes the page unstable, Longform captures again without them. The Alt+Shift+L keyboard shortcut opens Longform, and you can change it on the browser's extension shortcuts page. On an app page that scrolls inside one panel, such as a documentation viewer, Longform captures the whole panel instead of one screen. When it cannot, it saves the visible screen and the popup says so. | Draft |
+| 1.4.0 | Not submitted | A long page whose preparation takes more than 30 seconds no longer fails with a capture-interrupted error. The popup uses Save and Copy with one contextual status message. An early clipboard rejection waits for capture cleanup before the actions are enabled again, and clipboard-only errors leave Save available. The landing page presents one download action and three manual install steps. Longform no longer requests the `clipboardWrite` permission, so Chrome shows no permission warning at install. Top bars and sticky headers now appear once at the top of the image instead of leaving a blank band. If showing them makes the page unstable, Longform captures again without them. The Alt+Shift+L keyboard shortcut opens Longform, and you can change it on the browser's extension shortcuts page. On an app page that scrolls inside one panel, such as a documentation viewer, Longform captures the whole panel instead of one screen. When it cannot, it saves the visible screen and the popup says so. | Draft |
 | 1.3.5 | Not submitted | Copy writes the PNG from the popup during the click, so the popup must stay open until the copy finishes. | Draft |
 | 1.3.4 | Not submitted | Simplified the release verification path. The package contents did not change. | Draft |
 
@@ -223,9 +223,8 @@ No account, credentials, payment, backend, or external service is required.
 
 - The publisher name, contact email, visibility, and regions are not set.
 - The screenshots and promo tiles show an earlier interface.
-- `version` in `manifest.json` is still 1.3.5, although the code has changed
-  since that version. Choose the version for the first submission. Every later
-  upload needs a higher version.
+- The first submission is planned as version 1.4.0. Every later upload needs a
+  higher version.
 - The package is built from an allowlist in `scripts/extension-files.mjs`, so
   this file, the tests, and the docs never enter the ZIP.
 

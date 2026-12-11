@@ -115,6 +115,18 @@ allowlist. The ZIP includes the manifest, runtime scripts, popup files, and
 four PNG icons. The site, documentation, source SVG, tests, and dependencies
 are excluded. Packaging does not publish a release or submit it to a store.
 
+## Cut a release
+
+Set the same version in `manifest.json`, `package.json`, and
+`package-lock.json`. `tests/version.test.mjs` fails when they differ or when
+`CHROMEWEBSTORE.md` has no version history row for it. Merge the change to
+`main`, then tag that commit `v<version>` and push the tag.
+
+The Release workflow fails when the tag and the manifest version differ.
+Otherwise it runs `mise run check` and attaches `longform-<version>.zip` to a
+draft GitHub release. Publishing the draft and submitting to the Chrome Web
+Store stay manual.
+
 ## Prepare a pull request
 
 Explain what changes for the user and how you verified it. Keep related tests

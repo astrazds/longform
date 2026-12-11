@@ -145,6 +145,17 @@
 
   const codedError = (code) => Object.assign(new Error(code), { code });
 
+  // Computed url() values are CSS strings: Chrome writes a quote inside one as \". A backslash takes
+  // 1-6 hex digits and one optional whitespace, an escaped newline vanishes, and any other character
+  // stands for itself (CSS Syntax 4.3.7).
+  const cssUnescape = (text) => text.replace(/\\(?:([0-9a-fA-F]{1,6})[ \t\n\r\f]?|(\r\n|[\n\r\f])|([\s\S]))/g,
+    (_, hex, newline, char) => {
+      if (newline) return '';
+      if (char !== undefined) return char;
+      const code = parseInt(hex, 16);
+      return code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff) ? '�' : String.fromCodePoint(code);
+    });
+
   function hiddenCurrentLink(record) {
     const link = record.target;
     if (record.type !== 'attributes' || record.attributeName !== 'aria-current'
@@ -345,7 +356,7 @@
           const background = style.backgroundImage || '';
           const urls = background.matchAll(/url\(\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|([^)]*))\s*\)/g);
           for (const match of urls) {
-            const url = (match[1] ?? match[2] ?? match[3]).trim();
+            const url = cssUnescape((match[1] ?? match[2] ?? match[3]).trim());
             if (!url) continue;
             let record = backgrounds.get(url);
             if (!record) {

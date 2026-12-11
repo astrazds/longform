@@ -753,6 +753,7 @@ try {
     ['no-scrollbar', '/tests/fixtures/no-scrollbar.html'],
     ['nested-long-page', '/tests/fixtures/nested-long-page.html'],
     ['sticky-elements', '/tests/fixtures/sticky-elements.html'],
+    ['escaped-background', '/tests/fixtures/escaped-background.html'],
     ['background-mismatch', '/tests/fixtures/background-mismatch.html'],
     ['horizontal-overflow', '/tests/fixtures/horizontal-overflow.html'],
     ['near-limit', '/tests/fixtures/near-limit.html'],
@@ -762,12 +763,14 @@ try {
     ['inner-scroller-flipped', '/tests/fixtures/inner-scroller.html?flipped', { selector: '.panel', scrollTop: 300, screenOnly: true }],
   ];
   const captureResults = [];
-  // Solid colours unique to tests/fixtures/sticky-elements.html.
+  // Solid colours unique to each fixture.
   const colorChecks = { 'sticky-elements': [
     { name: 'header', selector: 'header', color: [106, 27, 154], expect: 'top' },
     { name: 'side rail', selector: '.rail', color: [0, 179, 164], expect: 'first-screen' },
     { name: 'fixed widget', selector: '.float', color: [255, 176, 0], expect: 'absent' },
     { name: 'bottom bar', selector: '.bar', color: [139, 195, 74], expect: 'absent' },
+  ], 'escaped-background': [
+    { name: 'header', selector: 'header', color: [106, 27, 154], expect: 'top' },
   ] };
 
   for (const [label, route, inner] of process.argv.some((arg) => ['--popup', '--reliability', '--popup-reliability'].includes(arg)) ? [] : captureTargets) {

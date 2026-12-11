@@ -152,8 +152,9 @@ displays, to learn when they have loaded.
 https://astrazds.github.io/longform/privacy.html
 
 The page was live on 2026-12-11. Its source is `privacy.html`, and `PRIVACY.md`
-carries the same policy. Both list the permissions in `manifest.json`. Update
-all three together.
+carries the same policy. Change both when the policy changes. Both list the
+permissions in `manifest.json`, and `tests/permissions.test.mjs` fails when
+either one, or the table above, lists other permissions than the manifest.
 
 ## Distribution
 

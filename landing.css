@@ -72,7 +72,8 @@ ol {
   margin: 0;
 }
 
-code {
+code,
+kbd {
   padding: 0.08em 0.28em;
   border-radius: 3px;
   background: var(--accent-soft);

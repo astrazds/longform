@@ -15,6 +15,13 @@ Longform is a free extension for Chrome and other Chromium-based browsers.
 It scrolls the current web page and combines the captured viewports into one
 PNG. Captures stay on your device.
 
+- The PNG holds the whole page, not only the part on screen.
+- A top bar or sticky header appears once, at the top. Bottom bars and chat
+  widgets are left out, so nothing repeats down the image.
+- On an app page that scrolls inside one panel, Longform captures the whole
+  panel.
+- Open Longform from the toolbar or with Alt+Shift+L.
+
 <p align="center">
   <img src="docs/screenshots/popup.png" width="300" alt="Longform popup with a Full-page screenshot heading and Save and Copy buttons">
 </p>

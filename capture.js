@@ -4,6 +4,9 @@
   const geometry = Longform.geometry;
   const coded = (code) => Object.assign(new Error(code), { code });
   const MAX_SECTIONS = 2048;
+  // Chrome stops an extension service worker after 30 idle seconds, and the
+  // broker's capture state dies with it. A third of that absorbs two late ticks.
+  const WORKER_KEEPALIVE_MS = 10000;
   const scrollKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End', ' ', 'Spacebar']);
   let pendingNativeWork = Promise.resolve();
 
@@ -126,6 +129,12 @@
           documentId: ctx.documentId, sessionId: ctx.sessionId }).catch(() => {});
       } catch { /* Destroyed extension contexts cannot mask page cleanup failure. */ }
     };
+    // Preparation sends the worker nothing. Any message resets its idle timer.
+    let keepAlive;
+    const pingWorker = () => {
+      try { void chrome.runtime.sendMessage({ type: 'BROKER_HELLO' }).catch(() => {}); }
+      catch { /* A destroyed extension context already fails the capture's own requests. */ }
+    };
     const freeCanvas = () => { if (canvas) { canvas.width = 0; canvas.height = 0; canvas = null; } };
     function decodeTile(dataUrl, attempt) {
       let bitmap, finish;
@@ -185,6 +194,8 @@
       generation = hello.generation;
       if (pendingActivityGeneration === generation) stop('target-changed');
       checkpoint();
+      keepAlive = setInterval(pingWorker, WORKER_KEEPALIVE_MS);
+      keepAlive.unref?.();
       // Register activity first so away/back while waiting cannot be forgotten.
       // Cancel/timeout frees the canvas immediately, but cannot cancel native
       // tile/encoder storage. Wait for settlement and closure of any late bitmap
@@ -267,6 +278,7 @@
         window.removeEventListener('pagehide', onHide);
         document.removeEventListener('visibilitychange', onVisibility);
         chrome.runtime.onMessage.removeListener(onActivityLost);
+        clearInterval(keepAlive);
         releaseActivity(generation);
       }
     }

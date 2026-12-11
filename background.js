@@ -17,11 +17,16 @@ chrome.tabs.onDetached.addListener((tabId) => broker.invalidate({ tabId }));
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (!Longform.protocol.brokerMessages.includes(request?.type)) return false;
-  Promise.resolve().then(() => request.type === 'BROKER_HELLO' ? (request.sessionId ? broker.register(request, sender) : broker.hello(sender))
-    : request.type === 'BROKER_RELEASE' ? broker.unregister(request, sender)
-    : request.type === 'CAPTURE_TILE' ? broker.capture(request, sender)
-      : broker.digestMessage(request, sender))
-    .then((reply) => sendResponse({ success: true, ...reply }))
-    .catch((error) => sendResponse({ success: false, errorCode: error.code || 'capture-failed' }));
+  (async () => {
+    try {
+      const reply = await (request.type === 'BROKER_HELLO' ? (request.sessionId ? broker.register(request, sender) : broker.hello(sender))
+        : request.type === 'BROKER_RELEASE' ? broker.unregister(request, sender)
+        : request.type === 'CAPTURE_TILE' ? broker.capture(request, sender)
+          : broker.digestMessage(request, sender));
+      sendResponse({ success: true, ...reply });
+    } catch (error) {
+      sendResponse({ success: false, errorCode: error.code || 'capture-failed' });
+    }
+  })();
   return true;
 });

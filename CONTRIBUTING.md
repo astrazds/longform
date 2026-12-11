@@ -2,7 +2,7 @@
 
 Keep changes focused. Discuss substantial behavior changes in an issue before
 implementation. Preserve the extension's local-only capture behavior and its
-three permissions in [manifest.json](manifest.json).
+two permissions in [manifest.json](manifest.json).
 
 ## Set up the checkout
 
@@ -76,11 +76,14 @@ unchanged manifest and invoke its real toolbar/Extensions-menu action. Record
 browser and OS versions, permission state and each outcome in ignored artifacts:
 
 - Save and Copy on an ordinary page; inspect the PNG and clipboard output.
+- Copy on a long page whose capture takes more than 10 seconds; paste the
+  image. The PNG reaches the clipboard long after the click, and the manifest
+  requests no clipboard permission.
 - Cancel and keyboard focus after cleanup; reopen during capture and recover a
   finished PNG without recapturing.
 - A blocked browser page and a hostile page listening for screenshot URLs and
   cancelling page download links.
-- Confirm only `activeTab`, `scripting`, `clipboardWrite`; no test host grants.
+- Confirm only `activeTab` and `scripting`; no test host grants.
 - With a screen reader, check phase announcements and section throttling, then
   check keyboard access, visible focus, themes and reduced motion.
 

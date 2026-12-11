@@ -1,6 +1,6 @@
 # Longform privacy policy
 
-Effective date: 2026-10-28
+Effective date: 2026-12-11
 
 Longform is a Chromium extension that captures the current web page as a full-page PNG when you choose to run it.
 
@@ -39,7 +39,6 @@ Longform uses only the permissions needed for its single purpose:
 
 - `activeTab`: access the current tab after you interact with the extension.
 - `scripting`: inject the capture script into the current page.
-- `clipboardWrite`: copy the generated PNG to the clipboard.
 
 Longform does not request persistent access to all websites.
 

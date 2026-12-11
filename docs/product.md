@@ -77,7 +77,7 @@ tab closure. See [architecture](architecture.md).
 
 The extension has no backend, telemetry, remote code, or persistent access to
 all websites. Capture starts only after the user chooses an action. The
-requested permissions are `activeTab`, `scripting`, and `clipboardWrite`.
+requested permissions are `activeTab` and `scripting`.
 The [privacy policy](../PRIVACY.md) defines the data and permission boundary.
 
 ## UI priorities

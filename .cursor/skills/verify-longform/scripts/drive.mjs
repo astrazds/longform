@@ -802,7 +802,7 @@ async function launch() {
   const manifest = JSON.parse(await readFile(path.join(repoRoot, 'manifest.json'), 'utf8'));
   if (manifest.name !== 'Longform') fail(`manifest name is ${manifest.name}`);
   const permissions = [...(manifest.permissions || [])].sort();
-  if (JSON.stringify(permissions) !== JSON.stringify(['activeTab', 'clipboardWrite', 'scripting'])) {
+  if (JSON.stringify(permissions) !== JSON.stringify(['activeTab', 'scripting'])) {
     fail(`manifest permissions are ${permissions.join(', ')}. Load the unpacked repo, not the smoke bundle.`);
   }
   if (manifest.host_permissions?.length) {

@@ -719,7 +719,7 @@ test('a page edit while elements are shown is a conflict and survives restoratio
   assert.equal(untouched.style.length, 0);
 });
 
-// An 800x600 viewport. `box` is an element's border box; `scroll` its hidden content height.
+// An 800x600 viewport whose root scrolls `rootScrollHeight` px.
 async function shell(elements, rootScrollHeight = 600) {
   const root = { scrollHeight: rootScrollHeight, clientHeight: 600 };
   const { page } = await loadRuntime(['capture-geometry.js', 'capture-page.js'], {
@@ -754,4 +754,418 @@ test('an inner scroller needs 50px of overflow, half the screen each way, and a 
     scroller({ top: 700, bottom: 1300 })];
   const page = await shell([...dropped, ...kept]);
   assert.deepEqual([...page.innerScrollers()], kept);
+});
+
+// A scrolling element at (left, top) of layoutSetup's 800x600 viewport, with `range` px of content beyond its box.
+function panelIn(env, { left = 200, top = 56, width = 600, height = 512, range = 1500, scrollTop = 0, ...extra } = {}) {
+  const calls = [];
+  const panel = env.element({
+    computed: { overflowY: 'auto' }, clientLeft: 0, clientTop: 0, clientWidth: width, clientHeight: height,
+    offsetWidth: width, offsetHeight: height,
+    scrollWidth: width, scrollHeight: height + range, scrollTop, isConnected: true, calls,
+    getBoundingClientRect: () => ({ left, top, right: left + width, bottom: top + height, width, height }),
+    scrollTo({ top: to }) {
+      calls.push({ top: to, behavior: this.style.getPropertyValue('scroll-behavior'), snap: this.style.getPropertyValue('scroll-snap-type') });
+      this.scrollTop = Math.min(Math.max(0, to), this.scrollHeight - this.clientHeight);
+    },
+    contains(node) { return node === this; },
+    ...extra });
+  env.elements.push(panel);
+  return panel;
+}
+
+// An ancestor of a panel: `box` is its rect, and it clips its content unless it gives `overflow: visible`.
+const ancestor = (env, box, computed = { overflowX: 'hidden', overflowY: 'hidden' }, extra = {}) => env.element({ computed,
+  getBoundingClientRect: () => ({ left: box[0], top: box[1], right: box[2], bottom: box[3], width: box[2] - box[0], height: box[3] - box[1] }), ...extra });
+
+test('adoptPanel names the surface: the root, one panel, or only the screen', async () => {
+  const plain = await layoutSetup();
+  assert.equal(await plain.tx.adoptPanel(), 'none');
+
+  const env = await layoutSetup();
+  const panel = panelIn(env, { scrollTop: 300 });
+  assert.equal(await env.tx.adoptPanel(), 'panel');
+  assert.deepEqual(['scroll-behavior', 'scroll-snap-type', 'overflow-anchor', 'scrollbar-width'].map((name) =>
+    [panel.style.getPropertyValue(name), panel.style.getPropertyPriority(name)]),
+  [['auto', 'important'], ['none', 'important'], ['none', 'important'], ['none', 'important']]);
+  assert.equal(panel.scrollTop, 300, 'adoption does not move the panel');
+  await env.tx.restore();
+
+  // A box up to 1 CSS px outside the viewport is still the panel.
+  for (const [name, expected, setup] of [
+    ['a box 1px below the viewport', 'panel', (e) => panelIn(e, { top: 89 })],
+    ['a box 1.5px below the viewport', 'screen', (e) => panelIn(e, { top: 89.5 })],
+    ['a box left of the viewport', 'screen', (e) => panelIn(e, { left: -20 })],
+    ['two scrollers', 'screen', (e) => { panelIn(e); panelIn(e, { left: 0 }); }],
+    ['a panel that scrolls sideways', 'screen', (e) => panelIn(e, { scrollWidth: 700 })],
+    ['a root that scrolls sideways', 'screen', (e) => { panelIn(e); e.root.scrollWidth = 900; }],
+    ['a panel that clips its sideways overflow', 'panel', (e) => panelIn(e, { scrollWidth: 3000, computed: { overflowY: 'auto', overflowX: 'hidden' } })],
+    ['a viewport that clips its sideways overflow', 'panel', (e) => { panelIn(e); e.root.scrollWidth = 1300; e.root.computed = { overflowX: 'hidden', overflowY: 'hidden' }; }],
+    ['a body that clips the sideways overflow of the viewport', 'panel', (e) => { panelIn(e); e.root.scrollWidth = 1300;
+      e.root.computed = { overflowX: 'visible', overflowY: 'visible' }; e.body.computed = { overflowX: 'clip', overflowY: 'visible' }; }],
+    ['a body that leaves the sideways overflow of the viewport to scroll', 'screen', (e) => { panelIn(e); e.root.scrollWidth = 1300;
+      e.root.computed = { overflowX: 'visible', overflowY: 'visible' }; e.body.computed = { overflowX: 'visible', overflowY: 'visible' }; }],
+    ['a body whose clipping html overrides', 'screen', (e) => { panelIn(e); e.root.scrollWidth = 1300;
+      e.root.computed = { overflowX: 'auto', overflowY: 'visible' }; e.body.computed = { overflowX: 'hidden', overflowY: 'hidden' }; }],
+    ['a root scrolled away from its origin', 'screen', (e) => { panelIn(e); e.window.scrollX = 5; }],
+    ['a root scrolled down', 'screen', (e) => { panelIn(e); e.window.scrollY = 5; }],
+    ['a root that scrolls vertically', 'none', (e) => { panelIn(e); e.root.scrollHeight = 700; }],
+    ['a panel that a shorter ancestor clips', 'screen', (e) => panelIn(e, { parentElement: ancestor(e, [0, 0, 800, 400]) })],
+    ['a panel that is scaled', 'screen', (e) => panelIn(e, { offsetWidth: 300, offsetHeight: 256 })],
+  ]) {
+    const scene = await layoutSetup();
+    const found = setup(scene);
+    assert.equal(await scene.tx.adoptPanel(), expected, name);
+    if (expected !== 'panel') {
+      assert.equal(scene.elements.every((element) => element.style.length === 0), true, `${name} leaves the page untouched`);
+      assert.equal(found?.scrollTop ?? 0, 0);
+    }
+    await scene.tx.restore();
+  }
+});
+
+test('only the ancestors that contain a panel can clip it', async () => {
+  const visible = { overflowX: 'visible', overflowY: 'visible' };
+  const screen = [0, 0, 800, 600];
+  const absolutePanel = { computed: { overflowY: 'auto', position: 'absolute' } };
+
+  // The overflow of body and html belongs to the viewport, and a fixed app root leaves the body without height.
+  const rooted = await layoutSetup();
+  rooted.body.computed = { overflowX: 'hidden', overflowY: 'hidden' };
+  rooted.body.getBoundingClientRect = () => ({ left: 0, top: 0, right: 800, bottom: 0, width: 800, height: 0 });
+  const app = ancestor(rooted, screen, { position: 'fixed', overflowX: 'hidden', overflowY: 'hidden' }, { offsetParent: null, parentElement: rooted.body });
+  panelIn(rooted, { parentElement: app });
+  assert.equal(await rooted.tx.adoptPanel(), 'panel', 'a fixed app root');
+  await rooted.tx.restore();
+
+  const wrapped = await layoutSetup();
+  wrapped.body.computed = rooted.body.computed;
+  wrapped.body.getBoundingClientRect = rooted.body.getBoundingClientRect;
+  panelIn(wrapped, { parentElement: ancestor(wrapped, screen, visible, { parentElement: wrapped.body }) });
+  assert.equal(await wrapped.tx.adoptPanel(), 'panel', 'a zero-height body');
+  await wrapped.tx.restore();
+
+  const overflowing = await layoutSetup();
+  panelIn(overflowing, { parentElement: ancestor(overflowing, [0, 0, 800, 100], visible) });
+  assert.equal(await overflowing.tx.adoptPanel(), 'panel', 'a short ancestor that does not clip');
+  await overflowing.tx.restore();
+
+  // An absolute box is clipped from its containing block upward, not by the ancestors it escapes.
+  const escaping = await layoutSetup();
+  const block = ancestor(escaping, screen, { position: 'relative', ...visible });
+  const short = ancestor(escaping, [0, 0, 800, 100]);
+  panelIn(escaping, { ...absolutePanel, offsetParent: block, parentElement: short });
+  assert.equal(await escaping.tx.adoptPanel(), 'panel', 'an absolute panel outside a short ancestor that is not its containing block');
+  await escaping.tx.restore();
+
+  const contained = await layoutSetup();
+  const clipped = ancestor(contained, [0, 0, 800, 100]);
+  panelIn(contained, { ...absolutePanel, offsetParent: clipped, parentElement: clipped });
+  assert.equal(await contained.tx.adoptPanel(), 'screen', 'an absolute panel in a short containing block');
+  await contained.tx.restore();
+});
+
+test('a panel that stops being stitchable cannot be measured, and the released screen can', async () => {
+  for (const [name, change] of [
+    ['a panel that starts to scroll sideways', (env, panel) => { panel.scrollWidth = 700; }],
+    ['a root that starts to scroll vertically', (env) => { env.root.scrollHeight = 700; }],
+    ['a root that starts to scroll sideways', (env) => { env.root.scrollWidth = 900; }],
+    ['a panel that is scaled', (env, panel) => { panel.offsetHeight = 256; }],
+    ['a panel that leaves the screen', (env, panel) => { panel.getBoundingClientRect = () => ({ left: -20, top: 56, right: 580, bottom: 568, width: 600, height: 512 }); }],
+    ['a panel that an ancestor starts to clip', (env, panel) => { panel.parentElement = ancestor(env, [0, 0, 800, 400]); }],
+  ]) {
+    const env = await layoutSetup();
+    const panel = panelIn(env);
+    assert.equal(await env.tx.adoptPanel(), 'panel');
+    const observer = env.page.observeLayout(env.tx, env.ctx);
+    assert.equal(observer.sample().panel.top, 56);
+    change(env, panel);
+    assert.throws(() => observer.measure(), { code: 'layout-unstable' }, name);
+    assert.throws(() => observer.sample(), { code: 'layout-unstable' }, name);
+    await env.tx.releasePanel();
+    assert.deepEqual([observer.measure().panel, observer.measure().pageHeight], [null, 600], `${name} is still the visible screen`);
+    observer.dispose();
+    assert.equal((await env.tx.restore()).ok, true);
+  }
+});
+
+test('adoptPanel keeps its first answer whatever the page does afterwards', async () => {
+  const ordinary = await layoutSetup();
+  assert.equal(await ordinary.tx.adoptPanel(), 'none');
+  panelIn(ordinary);
+  assert.equal(await ordinary.tx.adoptPanel(), 'none');
+  await ordinary.tx.restore();
+
+  const crowded = await layoutSetup();
+  const first = panelIn(crowded);
+  panelIn(crowded, { left: 0 });
+  assert.equal(await crowded.tx.adoptPanel(), 'screen');
+  crowded.elements.splice(crowded.elements.indexOf(first), 1);
+  assert.equal(await crowded.tx.adoptPanel(), 'screen');
+  await crowded.tx.restore();
+
+  const stitched = await layoutSetup();
+  const panel = panelIn(stitched);
+  assert.equal(await stitched.tx.adoptPanel(), 'panel');
+  stitched.elements.splice(stitched.elements.indexOf(panel), 1);
+  assert.equal(await stitched.tx.adoptPanel(), 'panel');
+  await stitched.tx.restore();
+});
+
+test('a screen is measured as one viewport and nothing scrolls, even on a root that scrolls sideways', async () => {
+  const env = await layoutSetup();
+  const panel = panelIn(env, { scrollTop: 300 });
+  env.root.scrollWidth = 900;
+  assert.equal(await env.tx.adoptPanel(), 'screen');
+  const observer = env.page.observeLayout(env.tx, env.ctx);
+  await env.tx.prepare();
+  await env.tx.scrollTo(40, 700);
+  assert.deepEqual([env.window.scrollX, env.window.scrollY, panel.scrollTop], [0, 0, 300]);
+  const metrics = observer.measure();
+  assert.deepEqual([metrics.pageWidth, metrics.pageHeight, metrics.viewportWidth, metrics.viewportHeight], [800, 600, 800, 600]);
+  assert.deepEqual([metrics.scrollX, metrics.scrollY, metrics.panel], [0, 0, null]);
+  assert.deepEqual({ ...metrics.scrollLimits }, { maxScrollX: 0, maxScrollY: 0, scrollExtentWidth: 800, scrollExtentHeight: 600 });
+  observer.dispose();
+  assert.equal((await env.tx.restore()).ok, true);
+});
+
+test('a panel is measured as the viewport plus its scroll range, while the public measure stays the root', async () => {
+  const env = await layoutSetup();
+  const panel = panelIn(env, { scrollTop: 300, clientLeft: 1, clientTop: 2 });
+  await env.tx.adoptPanel();
+  const observer = env.page.observeLayout(env.tx, env.ctx);
+  const metrics = observer.measure();
+  assert.deepEqual({ ...metrics.panel }, { left: 201, top: 58, width: 600, height: 512 });
+  assert.deepEqual([metrics.pageWidth, metrics.pageHeight, metrics.viewportWidth, metrics.viewportHeight], [800, 2100, 800, 600]);
+  assert.deepEqual([metrics.scrollX, metrics.scrollY], [0, 300]);
+  assert.deepEqual({ ...metrics.scrollLimits }, { maxScrollX: 0, maxScrollY: 1500, scrollExtentWidth: 800, scrollExtentHeight: 2100 });
+  assert.deepEqual({ ...metrics.renderedBounds }, { width: 800, height: 2100 });
+  const root = env.page.measure();
+  assert.equal(root.panel, null);
+  assert.equal(root.pageHeight, 600);
+  assert.equal(observer.sample().panel.top, 58);
+  panel.scrollHeight += 300;
+  assert.equal(observer.measure().pageHeight, 2400, 'content that grows extends the page');
+  observer.dispose();
+});
+
+test('a moved or resized panel invalidates the layout like any page change', async () => {
+  const env = await layoutSetup();
+  const panel = panelIn(env);
+  await env.tx.adoptPanel();
+  const observer = env.page.observeLayout(env.tx, env.ctx);
+  const before = observer.sample();
+  assert.equal(observer.sample().generation, before.generation);
+  panel.getBoundingClientRect = () => ({ left: 200, top: 60, right: 800, bottom: 572, width: 600, height: 512 });
+  const moved = observer.sample();
+  assert.ok(moved.generation > before.generation);
+  assert.equal(moved.panel.top, 60);
+  observer.dispose();
+});
+
+test('scrollTo moves the panel and leaves the window alone, and moves nothing once the panel is released', async () => {
+  const env = await layoutSetup();
+  const panel = panelIn(env, { scrollTop: 300 });
+  await env.tx.adoptPanel();
+  await env.tx.prepare();
+  await env.tx.scrollTo(0, 700);
+  assert.deepEqual([panel.scrollTop, env.window.scrollX, env.window.scrollY], [700, 0, 0]);
+  assert.equal(await env.tx.releasePanel(), 'screen');
+  assert.equal(panel.scrollTop, 300, 'the panel is back where the user left it');
+  await env.tx.scrollTo(10, 20);
+  assert.deepEqual([panel.scrollTop, env.window.scrollX, env.window.scrollY], [300, 0, 0], 'the visible screen scrolls nothing');
+  panel.scrollTop = 1200;
+  assert.equal(await env.tx.releasePanel(), 'screen');
+  assert.equal(panel.scrollTop, 1200, 'releasing twice puts nothing back');
+  await env.tx.restore();
+});
+
+test('a panel that cannot reach a planned position is unstable, so the capture falls back at the first step', async () => {
+  const env = await layoutSetup();
+  // A column-reverse panel scrolls from -range to 0.
+  const reversed = panelIn(env, { scrollTo({ top }) { this.scrollTop = Math.max(-1500, Math.min(0, top)); } });
+  assert.equal(await env.tx.adoptPanel(), 'panel');
+  await env.tx.prepare();
+  await env.tx.scrollTo(0, 0);
+  await assert.rejects(env.tx.scrollTo(0, 512), { code: 'layout-unstable' });
+  assert.equal(await env.tx.releasePanel(), 'screen');
+  assert.equal(reversed.scrollTop, 0);
+  assert.equal((await env.tx.restore()).ok, true);
+
+  const rounded = await layoutSetup();
+  const panel = panelIn(rounded, { scrollTo({ top }) { this.scrollTop = top - 0.4; } });
+  await rounded.tx.adoptPanel();
+  await rounded.tx.prepare();
+  await rounded.tx.scrollTo(0, 333);
+  assert.equal(panel.scrollTop, 332.6, 'a position rounded to a device pixel is reached');
+  await rounded.tx.restore();
+
+  const shrunk = await layoutSetup();
+  const short = panelIn(shrunk);
+  await shrunk.tx.adoptPanel();
+  await shrunk.tx.prepare();
+  short.scrollHeight = 512 + 200;
+  await shrunk.tx.scrollTo(0, 700);
+  assert.equal(short.scrollTop, 200, 'a range that shrank is left to the layout checks');
+  await shrunk.tx.restore();
+});
+
+test('prepare hides pinned elements but never the panel or one that contains it', async () => {
+  const env = await layoutSetup();
+  const pinnedBox = { left: 0, top: 0, right: 800, bottom: 56, width: 800, height: 56 };
+  const outsider = env.element({ computed: { position: 'fixed' }, contains: () => false, getBoundingClientRect: () => pinnedBox });
+  const toolbar = env.element({ computed: { position: 'sticky' }, contains: () => false, getBoundingClientRect: () => pinnedBox });
+  const panel = panelIn(env, { computed: { overflowY: 'auto', position: 'sticky' } });
+  const app = env.element({ computed: { position: 'fixed' }, contains: (node) => node === panel });
+  env.elements.push(outsider, toolbar, app);
+  assert.equal(await env.tx.adoptPanel(), 'panel');
+  await env.tx.prepare();
+  const visibility = () => [outsider, toolbar, app, panel].map((element) => element.style.getPropertyValue('visibility'));
+  assert.deepEqual(visibility(), ['hidden', 'hidden', '', '']);
+  await env.tx.releasePanel();
+  await env.tx.prepare();
+  assert.deepEqual(visibility(), ['hidden', 'hidden', '', ''], 'the visible-screen retry keeps the content shown');
+  assert.equal((await env.tx.restore()).ok, true);
+  assert.equal(outsider.style.length + app.style.length, 0);
+});
+
+test('an absolute box over the panel that does not scroll with it is hidden in every strip and shown with the first screen', async () => {
+  const at = (left, top, right, bottom) => () => ({ left, top, right, bottom, width: right - left, height: bottom - top });
+  // The panel box is 200,56 to 800,568. A box is inside the panel when the panel contains it.
+  const scene = async ({ withPanel = true } = {}) => {
+    const env = await layoutSetup();
+    const inside = new Set();
+    const panel = withPanel ? panelIn(env, { contains: (node) => node === panel || inside.has(node) }) : null;
+    const absolute = (box, offsetParent, { within = false, ...extra } = {}) => {
+      const element = env.element({ computed: { position: 'absolute' }, offsetParent, contains: (node) => node === element,
+        getBoundingClientRect: at(...box), ...extra });
+      if (within) inside.add(element);
+      env.elements.push(element);
+      return element;
+    };
+    const row = (computed, extra = {}) => { const element = env.element({ computed, ...extra }); inside.add(element); return element; };
+    return { env, panel, absolute, row };
+  };
+  const { env, panel, absolute, row } = await scene();
+  const boxes = {
+    'notice over the top right': absolute([600, 80, 780, 140], env.body),
+    'banner over the bottom': absolute([300, 500, 780, 560], env.body),
+    'rail beside the panel': absolute([0, 56, 200, 568], env.body),
+    'badge that scrolls with the panel': absolute([600, 80, 780, 140], panel, { within: true }),
+    'badge inside the panel, positioned outside it': absolute([600, 100, 700, 150], env.body, { within: true }),
+    'ancestor of the panel': absolute([0, 0, 800, 600], env.body, { contains: (node) => node === panel }),
+    // An SVG element has no offsetParent. Its containing block is its parent when that is positioned, or else the parent's.
+    'SVG icon in a positioned row of the panel': absolute([600, 80, 620, 100], undefined, { within: true, parentElement: row({ position: 'relative' }) }),
+    'SVG icon in a plain row of a positioned list': absolute([600, 80, 620, 100], undefined, { within: true, parentElement: row({}, { offsetParent: row({ position: 'relative' }) }) }),
+    'SVG mark inside the panel, positioned outside it': absolute([600, 400, 620, 420], undefined, { within: true, parentElement: row({}, { offsetParent: env.body }) }),
+  };
+  const state = () => Object.keys(boxes).filter((name) => boxes[name].style.getPropertyValue('visibility') === 'hidden');
+  assert.equal(await env.tx.adoptPanel(), 'panel');
+  await env.tx.prepare();
+  assert.deepEqual(state(), ['notice over the top right', 'banner over the bottom', 'badge inside the panel, positioned outside it',
+    'SVG mark inside the panel, positioned outside it']);
+  assert.equal(await env.tx.reveal(), 2);
+  assert.deepEqual(state(), ['banner over the bottom', 'SVG mark inside the panel, positioned outside it'], 'only the overlays in the top half belong to the first screen');
+  await env.tx.conceal();
+  assert.equal(state().length, 4);
+  assert.equal((await env.tx.restore()).ok, true);
+  assert.equal(Object.values(boxes).every((element) => element.style.length === 0), true);
+
+  const ordinary = await scene({ withPanel: false });
+  const overlay = ordinary.absolute([600, 80, 780, 140], ordinary.env.body);
+  assert.equal(await ordinary.env.tx.adoptPanel(), 'none');
+  await ordinary.env.tx.prepare();
+  assert.equal(overlay.style.length, 0, 'without a panel nothing absolute is touched');
+});
+
+test('reveal shows what the surface counts as the first screen: the page top, the shell around a panel, or everything', async () => {
+  const at = (left, top, right, bottom) => () => ({ left, top, right, bottom, width: right - left, height: bottom - top });
+  const pinnedAt = (position, box, computed = {}) => (env) => env.element({ computed: { position, ...computed },
+    contains: () => false, getBoundingClientRect: at(...box) });
+  // The panel box is 200,56 to 800,568.
+  const pins = [
+    ['top bar', pinnedAt('fixed', [0, 0, 800, 56])],
+    ['left rail', pinnedAt('fixed', [0, 56, 200, 568])],
+    ['bar under the panel', pinnedAt('fixed', [0, 568, 800, 600])],
+    ['widget over the panel', pinnedAt('fixed', [700, 500, 780, 580])],
+    ['toolbar in the panel', pinnedAt('sticky', [200, 56, 800, 100], { top: '0px' })],
+    ['drawer off screen', pinnedAt('fixed', [-300, 0, -100, 600])],
+  ];
+  const everything = pins.map(([name]) => name);
+  for (const [name, adopted, expected, setup, released] of [
+    ['no panel', 'none', ['top bar', 'toolbar in the panel'], () => {}],
+    ['an adopted panel', 'panel', ['top bar', 'left rail', 'bar under the panel', 'toolbar in the panel'], (env) => panelIn(env)],
+    ['two scrollers', 'screen', everything, (env) => { panelIn(env); panelIn(env, { left: 0 }); }],
+    ['a released panel', 'panel', everything, (env) => panelIn(env), true],
+  ]) {
+    const env = await layoutSetup();
+    const elements = pins.map(([, make]) => make(env));
+    setup(env);
+    env.elements.push(...elements);
+    assert.equal(await env.tx.adoptPanel(), adopted, name);
+    await env.tx.prepare();
+    if (released) {
+      assert.equal(await env.tx.releasePanel(), 'screen');
+      await env.tx.prepare();
+    }
+    assert.equal(await env.tx.reveal(), expected.length, `${name} reveals ${expected}`);
+    assert.deepEqual(pins.filter((_, index) => elements[index].style.getPropertyValue('visibility') === '').map(([pin]) => pin),
+      expected, `${name} shows`);
+    await env.tx.conceal();
+    assert.equal(elements.every((element) => element.style.getPropertyValue('visibility') === 'hidden'), true);
+    assert.equal((await env.tx.restore()).ok, true);
+  }
+});
+
+test('restoring puts back the panel scroll position and its inline styles, even after release', async () => {
+  const env = await layoutSetup();
+  const panel = panelIn(env, { scrollTop: 300 });
+  panel.style.setProperty('scrollbar-width', 'thin');
+  panel.style.setProperty('color', 'blue');
+  await env.tx.adoptPanel();
+  await env.tx.prepare();
+  await env.tx.scrollTo(0, 1500);
+  panel.calls.length = 0;
+  const result = await env.tx.restore();
+  assert.equal(result.ok, true);
+  assert.equal(panel.scrollTop, 300);
+  assert.deepEqual(panel.calls, [{ top: 300, behavior: 'auto', snap: 'none' }], 'the position returns while smooth scrolling and snapping are still off');
+  assert.deepEqual([...panel.style.values].map(([name, { value, priority }]) => [name, value, priority]),
+    [['scrollbar-width', 'thin', ''], ['color', 'blue', '']]);
+
+  const released = await layoutSetup();
+  const other = panelIn(released, { scrollTop: 300 });
+  await released.tx.adoptPanel();
+  await released.tx.scrollTo(0, 900);
+  await released.tx.releasePanel();
+  other.scrollTop = 1200;
+  assert.equal((await released.tx.restore()).ok, true);
+  assert.equal(other.scrollTop, 300, 'the record survives the release');
+  assert.equal(other.style.length, 0);
+});
+
+test('restoring reports scroll-position when the panel cannot be put back, and tolerates a live shrink', async () => {
+  const stuck = await layoutSetup();
+  const panel = panelIn(stuck, { scrollTop: 300 });
+  await stuck.tx.adoptPanel();
+  await stuck.tx.scrollTo(0, 900);
+  panel.scrollTo = () => {};
+  const failed = stuck.tx.restoreSync();
+  assert.deepEqual([failed.ok, [...failed.failures]], [false, ['scroll-position']]);
+  assert.equal(panel.style.length, 0, 'every style is restored anyway');
+
+  const shrunk = await layoutSetup();
+  const narrow = panelIn(shrunk, { scrollTop: 1400 });
+  await shrunk.tx.adoptPanel();
+  await shrunk.tx.scrollTo(0, 100);
+  narrow.scrollHeight = 512 + 800; // the live range is now 800, below the saved scrollTop of 1400
+  assert.equal(shrunk.tx.restoreSync().ok, true);
+  assert.equal(narrow.scrollTop, 800);
+
+  const gone = await layoutSetup();
+  const detached = panelIn(gone, { scrollTop: 300 });
+  await gone.tx.adoptPanel();
+  detached.isConnected = false;
+  detached.scrollTo = () => assert.fail('a removed element is not scrolled');
+  assert.equal(gone.tx.restoreSync().ok, true);
 });

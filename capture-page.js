@@ -16,7 +16,60 @@
     }));
   });
 
-  function getPageMetrics() {
+  /** The panel's padding box in viewport CSS px. */
+  function panelBox(panel) {
+    const rect = panel.getBoundingClientRect();
+    return Object.freeze({ left: rect.left + panel.clientLeft, top: rect.top + panel.clientTop,
+      width: panel.clientWidth, height: panel.clientHeight });
+  }
+
+  const panelRange = (panel) => Math.max(0, panel.scrollHeight - panel.clientHeight);
+
+  // The containing block of an absolute box, which Chromium reports as offsetParent. Only HTML elements have that
+  // property, so an SVG box asks its parent: the parent itself when it is positioned, or else the parent's own block.
+  function containingBlock(node) {
+    if (node.offsetParent !== undefined) return node.offsetParent;
+    const parent = node.parentElement;
+    return !parent || window.getComputedStyle(parent).position !== 'static' ? parent : containingBlock(parent);
+  }
+
+  // An absolute box is clipped only from its containing block upward. A fixed box has none.
+  const containing = (node) => (['absolute', 'fixed'].includes(window.getComputedStyle(node).position) ? containingBlock(node) : node.parentElement);
+
+  // Overflow counts only where the user can scroll to it.
+  const clipsSideways = (node) => ['hidden', 'clip'].includes(window.getComputedStyle(node).overflowX);
+
+  // The panel's padding box must be what the screen shows: unscaled, inside the viewport and inside every ancestor that clips it.
+  function stitchable(element) {
+    const root = document.scrollingElement || document.documentElement;
+    const rect = element.getBoundingClientRect();
+    const box = panelBox(element);
+    const within = (left, top, right, bottom) => box.left >= left - 1 && box.top >= top - 1
+      && box.left + box.width <= right + 1 && box.top + box.height <= bottom + 1;
+    if (Math.abs(rect.width - element.offsetWidth) > 1 || Math.abs(rect.height - element.offsetHeight) > 1) return false;
+    // The viewport takes its overflow from html, or from body when html leaves it visible.
+    const html = window.getComputedStyle(document.documentElement);
+    const viewport = html.overflowX === 'visible' && html.overflowY === 'visible' && document.body ? document.body : document.documentElement;
+    if (!within(0, 0, window.innerWidth, window.innerHeight)
+        || (!clipsSideways(element) && element.scrollWidth > element.clientWidth)
+        || (!clipsSideways(viewport) && Math.max(root.scrollWidth, root.clientWidth) > window.innerWidth)
+        || Math.max(root.scrollHeight, root.clientHeight) > window.innerHeight
+        || window.scrollX !== 0 || window.scrollY !== 0) return false;
+    // The overflow of body and html applies to the viewport, and body is often zero-height under a fixed app root.
+    for (let node = containing(element); node && node !== document.body && node !== document.documentElement; node = containing(node)) {
+      const style = window.getComputedStyle(node);
+      if (style.overflowX === 'visible' && style.overflowY === 'visible') continue;
+      const clip = node.getBoundingClientRect();
+      if (!within(clip.left, clip.top, clip.right, clip.bottom)) return false;
+    }
+    return true;
+  }
+
+  /**
+   * Measures the capture surface: the root document ('none'), the viewport plus the panel's scroll range
+   * ('panel'), or the viewport alone ('screen').
+   */
+  function getPageMetrics(surface = 'none', panel = null) {
     const { body, documentElement } = document;
     const root = document.scrollingElement || documentElement;
     const documentMetrics = {
@@ -33,8 +86,10 @@
     };
     // The root scroll surface already accounts for clipping and overflow. A
     // descendant rectangle maximum incorrectly includes clipped/hidden content.
-    const pageWidth = Math.max(root.scrollWidth, root.clientWidth, window.innerWidth);
-    const pageHeight = Math.max(root.scrollHeight, root.clientHeight, window.innerHeight);
+    const rootSurface = surface === 'none';
+    const pageWidth = rootSurface ? Math.max(root.scrollWidth, root.clientWidth, window.innerWidth) : window.innerWidth;
+    const pageHeight = rootSurface ? Math.max(root.scrollHeight, root.clientHeight, window.innerHeight)
+      : window.innerHeight + (panel ? panelRange(panel) : 0);
     const renderedBounds = { width: pageWidth, height: pageHeight };
     const scrollLimits = {
       maxScrollX: Math.max(0, pageWidth - window.innerWidth),
@@ -48,11 +103,12 @@
       viewportWidth: window.innerWidth,
       viewportHeight: window.innerHeight,
       pixelRatio: window.devicePixelRatio || 1,
-      scrollX: window.scrollX,
-      scrollY: window.scrollY,
+      scrollX: rootSurface ? window.scrollX : 0,
+      scrollY: panel ? panel.scrollTop : rootSurface ? window.scrollY : 0,
       documentMetrics,
       renderedBounds,
       scrollLimits,
+      panel: panel ? panelBox(panel) : null,
     };
   }
 
@@ -137,14 +193,15 @@
   /**
    * @typedef {{pageWidth: number, pageHeight: number, viewportWidth: number,
    *   viewportHeight: number, pixelRatio: number, scrollX: number, scrollY: number,
-   *   documentMetrics: object, renderedBounds: object, scrollLimits: object}} Metrics
+   *   documentMetrics: object, renderedBounds: object, scrollLimits: object,
+   *   panel: ?{left: number, top: number, width: number, height: number}}} Metrics
    * @typedef {Metrics & {generation: number, visibleResourcesReady: boolean,
    *   resourceCount: number}} LayoutSample
    * @typedef {{measure(): Metrics, sample(): LayoutSample,
    *   settleVisible(): Promise<LayoutSample>, dispose(): void}} PageObserver
    * @returns {PageObserver}
    *
-   * Observe one finite root document after preparation. Samples retain all
+   * Observe one finite root document, or the transaction's adopted panel, after preparation. Samples retain all
    * Metrics fields, plus generation, visibleResourcesReady and resourceCount.
    * Canvas/video pixels and closed shadow/iframe interiors cannot be observed
    * atomically; this observer makes no atomic-snapshot guarantee for them.
@@ -201,7 +258,8 @@
 
     function measure() {
       checkpoint();
-      return getPageMetrics();
+      const { surface, panel } = owner.surface();
+      return getPageMetrics(surface, panel);
     }
 
     function visible(element, style, metrics) {
@@ -302,7 +360,7 @@
       drain();
       const metrics = measure();
       const geometry = JSON.stringify([metrics.pageWidth, metrics.pageHeight, metrics.viewportWidth,
-        metrics.viewportHeight, metrics.pixelRatio]);
+        metrics.viewportHeight, metrics.pixelRatio, metrics.panel]);
       if (previousGeometry !== undefined && geometry !== previousGeometry) generation++;
       previousGeometry = geometry;
       return Object.freeze({ ...metrics, ...resources(metrics), generation });
@@ -344,7 +402,8 @@
   /**
    * @typedef {{ok: boolean, conflicts: readonly string[], failures: readonly string[]}} CleanupResult
    * @param {object} ctx Session context; cleanup deliberately never checkpoints.
-   * @returns {{prepare(): Promise<void>, scrollTo(x: number, y: number): Promise<void>,
+   * @returns {{adoptPanel(): Promise<'none'|'panel'|'screen'>, releasePanel(): Promise<'none'|'panel'|'screen'>,
+   *   prepare(): Promise<void>, scrollTo(x: number, y: number): Promise<void>,
    *   reveal(): Promise<number>, conceal(): Promise<void>,
    *   restore(): Promise<CleanupResult>, restoreSync(): CleanupResult}}
    */
@@ -365,6 +424,9 @@
     let prepared = false;
     let closed = false;
     let result;
+    let surface = null; // Unset until adoptPanel() decides; read as 'none'.
+    let adopted = null; // The panel with its original scrollTop and scroll range; survives releasePanel() so that restoreSync can verify them.
+    const livePanel = () => surface === 'panel' ? adopted.element : null;
 
     const rules = (node) => node.sheet ? Array.from(node.sheet.cssRules, (rule) => rule.cssText).join('\n') : null;
     function verifyPreparation() {
@@ -439,17 +501,47 @@
 
     const hideShown = () => { for (const entry of journal) if (entry.shown) setShown(entry, false); };
 
-    // Measured with the page at scroll 0,0. Fixed bars in the top half and
-    // sticky boxes that are not bottom-anchored belong to the first screen.
+    // Measured with the page at scroll 0,0. Fixed and absolute boxes in the top half
+    // and sticky boxes that are not bottom-anchored belong to the first screen.
     function atPageTop({ element, pinned }) {
       const rect = element.getBoundingClientRect();
       if (!(rect.width > 0 && rect.height > 0)) return false;
-      if (pinned === 'fixed') {
+      if (pinned !== 'sticky') {
         return rect.top >= -0.5 && rect.bottom <= window.innerHeight / 2 && rect.right > 0 && rect.left < window.innerWidth;
       }
       const style = window.getComputedStyle(element);
       return rect.bottom > 0.5 && rect.top < window.innerHeight - 0.5 && rect.right > 0.5
         && rect.left < window.innerWidth - 0.5 && !(style.top === 'auto' && style.bottom !== 'auto');
+    }
+
+    function besidePanel({ element, pinned }) {
+      const panel = livePanel();
+      if (!panel || pinned !== 'fixed') return false;
+      const rect = element.getBoundingClientRect();
+      const box = panelBox(panel);
+      return rect.width > 0 && rect.height > 0
+        && rect.right > 0 && rect.left < window.innerWidth && rect.bottom > 0 && rect.top < window.innerHeight
+        && !(rect.left < box.left + box.width && rect.right > box.left
+          && rect.top < box.top + box.height && rect.bottom > box.top);
+    }
+
+    // An absolutely positioned box over the panel that does not scroll with it would repeat in every strip.
+    function floatsOverPanel(element) {
+      const panel = livePanel();
+      if (!panel || (panel.contains(element) && panel.contains(containingBlock(element)))) return false;
+      const rect = element.getBoundingClientRect();
+      const box = panelBox(panel);
+      return Math.min(rect.right, box.left + box.width) - Math.max(rect.left, box.left) > 1
+        && Math.min(rect.bottom, box.top + box.height) - Math.max(rect.top, box.top) > 1;
+    }
+
+    const revealable = (entry) => surface === 'screen' || atPageTop(entry) || besidePanel(entry);
+
+    // A position may shrink with the live scroll range and round to half a device pixel.
+    function misplaced(actual, original, live, limit) {
+      const expected = live < limit ? Math.min(original, live) : original;
+      return !Number.isFinite(actual) || !Number.isFinite(expected)
+        || Math.abs(actual - expected) > 0.5 / (window.devicePixelRatio || 1) + 1e-7;
     }
 
     function restoreSync() {
@@ -480,17 +572,20 @@
       try {
         window.scrollTo({ ...originalPosition, behavior: 'instant' });
         const live = liveScrollLimits();
-        const tolerance = 0.5 / (window.devicePixelRatio || 1) + 1e-7;
         for (const [axis, actual] of [['left', window.scrollX], ['top', window.scrollY]]) {
-          const original = originalPosition[axis];
-          const shrank = live[axis] < originalLimits[axis];
-          const expected = shrank ? Math.min(original, live[axis]) : original;
-          if (!Number.isFinite(actual) || !Number.isFinite(expected) || Math.abs(actual - expected) > tolerance) {
-            record(failures, 'scroll-position');
-          }
+          if (misplaced(actual, originalPosition[axis], live[axis], originalLimits[axis])) record(failures, 'scroll-position');
         }
       } catch {
         record(failures, 'scroll-position');
+      }
+      if (adopted?.element.isConnected) {
+        try {
+          const { element, top, limit } = adopted;
+          element.scrollTo({ top, behavior: 'instant' });
+          if (misplaced(element.scrollTop, top, panelRange(element), limit)) record(failures, 'scroll-position');
+        } catch {
+          record(failures, 'scroll-position');
+        }
       }
       // Coordinates are restored with smooth scrolling and snapping still
       // suppressed. Newer page-owned declarations survive the comparison.
@@ -508,6 +603,33 @@
     window.addEventListener('pagehide', restoreSync);
 
     const transaction = Object.freeze({
+      // Must run before the first prepare(), because prepare() keeps pinned ancestors of an adopted panel visible.
+      // 'panel': the one element that scrolls the content is measured and scrolled in place of the root.
+      // 'screen': that content cannot be stitched, so the capture is the visible screen and nothing scrolls.
+      async adoptPanel() {
+        checkpoint();
+        if (surface) return surface;
+        const found = innerScrollers();
+        surface = !found.length ? 'none' : found.length === 1 && stitchable(found[0]) ? 'panel' : 'screen';
+        if (surface === 'panel') {
+          const [element] = found;
+          adopted = { element, top: element.scrollTop, limit: panelRange(element) };
+          installProperty(element, 'scroll-behavior', 'auto', true);
+          installProperty(element, 'scroll-snap-type', 'none', true);
+          installProperty(element, 'overflow-anchor', 'none', true);
+          installProperty(element, 'scrollbar-width', 'none');
+        }
+        return surface;
+      },
+      async releasePanel() {
+        checkpoint();
+        verifyPreparation();
+        if (surface === 'panel') {
+          surface = 'screen';
+          adopted.element.scrollTo({ top: adopted.top, behavior: 'instant' });
+        }
+        return surface;
+      },
       async prepare() {
         const attempt = ctx.attempt;
         checkpoint(attempt);
@@ -541,7 +663,9 @@
         for (const element of document.querySelectorAll('*')) {
           checkpoint();
           const position = window.getComputedStyle(element).position;
-          if (position === 'fixed' || position === 'sticky') installProperty(element, 'visibility', 'hidden', false, position);
+          const pinned = position === 'fixed' || position === 'sticky' || (position === 'absolute' && floatsOverPanel(element));
+          // Hiding a pinned ancestor of the panel would hide the content, also once the panel is released.
+          if (pinned && !(adopted && element.contains(adopted.element))) installProperty(element, 'visibility', 'hidden', false, position);
         }
         await waitForPaint();
         checkpoint(attempt);
@@ -553,7 +677,7 @@
         verifyPreparation();
         let revealed = 0;
         for (const entry of journal) {
-          if (!entry.pinned || entry.shown || !atPageTop(entry)) continue;
+          if (!entry.pinned || entry.shown || !revealable(entry)) continue;
           setShown(entry, true);
           revealed++;
         }
@@ -575,7 +699,12 @@
         const attempt = ctx.attempt;
         checkpoint(attempt);
         verifyPreparation();
-        window.scrollTo({ left: x, top: y, behavior: 'instant' });
+        if (surface === 'panel') {
+          const { element } = adopted;
+          element.scrollTo({ top: y, behavior: 'instant' });
+          // A panel that lays out in reverse scrolls below zero and never reaches a planned position.
+          if (Math.abs(element.scrollTop - Math.min(y, panelRange(element))) > 1) throw codedError('layout-unstable');
+        } else if (surface !== 'screen') window.scrollTo({ left: x, top: y, behavior: 'instant' });
         await waitForPaint();
         checkpoint(attempt);
         verifyPreparation();
@@ -583,7 +712,13 @@
       async restore() { return restoreSync(); },
       restoreSync,
     });
-    transactions.set(transaction, { checkpoint, subscribers, verifyPreparation });
+    // What the observer measures. A panel that has stopped being stitchable can no longer be measured as one.
+    function measuredSurface() {
+      const panel = livePanel();
+      if (panel && !stitchable(panel)) throw codedError('layout-unstable');
+      return { surface: surface ?? 'none', panel };
+    }
+    transactions.set(transaction, { checkpoint, subscribers, verifyPreparation, surface: measuredSurface });
     return transaction;
   }
 
@@ -602,7 +737,7 @@
   }
 
   Longform.page = Object.freeze({
-    measure: getPageMetrics,
+    measure: () => getPageMetrics(),
     innerScrollers,
     backgroundColor: getPageBackgroundColor,
     beginTransaction,

@@ -10,12 +10,13 @@ async function setup(options = {}) {
   const messages = new Set();
   const stats = { snapshots: 0, preparations: 0, restores: 0, disposed: 0, allocations: 0,
     scrolls: [], tiles: [], draws: [], closes: 0, encodes: [], encodedSizes: [], canvases: [], requests: [], cleanupAt: null,
-    events: [], clips: [], reveals: 0, conceals: 0 };
+    events: [], clips: [], reveals: 0, conceals: 0, adoptions: 0, releases: 0 };
   let shown = false;
   let generation = 0;
   let scrollX = 0;
   let scrollY = 0;
   let rootHeight = options.height || 200;
+  let surface = 'none';
   let owner;
   let held = false;
   const hold = async (stage) => {
@@ -23,9 +24,16 @@ async function setup(options = {}) {
   };
   const viewportWidth = options.viewportWidth || 100, viewportHeight = options.viewportHeight || 100;
   const pixelRatio = options.pixelRatio || 1;
-  const metrics = () => ({ pageWidth: options.width || 100, pageHeight: rootHeight,
-    viewportWidth, viewportHeight, pixelRatio, scrollX, scrollY,
-    scrollLimits: { maxScrollX: Math.max(0, (options.width || 100) - viewportWidth), maxScrollY: Math.max(0, rootHeight - viewportHeight) } });
+  // options.panel is the box of an inner scroller and the range it scrolls, in CSS px.
+  const metrics = () => {
+    const { max, ...panel } = options.panel || {};
+    const pageWidth = surface === 'none' ? options.width || 100 : viewportWidth;
+    const pageHeight = surface === 'none' ? rootHeight : viewportHeight + (surface === 'panel' ? max : 0);
+    return { pageWidth, pageHeight,
+      viewportWidth, viewportHeight, pixelRatio, scrollX, scrollY,
+      scrollLimits: { maxScrollX: Math.max(0, pageWidth - viewportWidth), maxScrollY: Math.max(0, pageHeight - viewportHeight) },
+      panel: surface === 'panel' ? panel : null };
+  };
   const clockIntervals = options.clockIntervals ? {
     setInterval(fn, ms) {
       let cancel;
@@ -95,7 +103,9 @@ async function setup(options = {}) {
     backgroundColor: () => 'white',
     beginTransaction(ctx) {
       stats.snapshots++;
-      return { async prepare() { stats.preparations++; (stats.deadlines ||= []).push(ctx.deadline); const a = ctx.attempt; await hold('preparation'); ctx.checkpoint(a); },
+      return { async adoptPanel() { ctx.checkpoint(); stats.adoptions++; stats.preparationsAtAdoption = stats.preparations; surface = options.surface || 'none'; return surface; },
+        async releasePanel() { ctx.checkpoint(); stats.releases++; surface = 'screen'; scrollY = 0; return surface; },
+        async prepare() { stats.preparations++; (stats.deadlines ||= []).push(ctx.deadline); const a = ctx.attempt; await hold('preparation'); ctx.checkpoint(a); },
         async reveal() { ctx.checkpoint(); stats.reveals++; stats.events.push('reveal'); shown = Boolean(options.pinned); return options.pinned ? 1 : 0; },
         async conceal() { ctx.checkpoint(); stats.conceals++; stats.events.push('conceal'); shown = false; },
         async scrollTo(x, y) { if (stats.tiles.length === 1) await hold('between-tiles'); ctx.checkpoint(); scrollX = x; scrollY = options.stuck ? 0 : options.fractional && y > 0 && y < rootHeight - 100 ? y + 0.25 : y; if (options.lazyGrowth && y === 100) rootHeight = 300; stats.scrolls.push([x, y]); },
@@ -623,4 +633,101 @@ test('other failures while chrome is shown keep their own outcome', async () => 
   assert.equal(env.owner.snapshot().attempt, 1);
   assert.equal(env.stats.conceals, 0);
   assert.equal(env.stats.restores, 1);
+});
+
+// A 100x400 screen whose panel, x 20 to 100 and y 40 to 360, scrolls 500px. The root cannot scroll.
+const shell = { viewportHeight: 400, height: 400, surface: 'panel', panel: { left: 20, top: 40, width: 80, height: 320, max: 500 } };
+
+test('a panel capture draws the shell once, covers the panel exactly and publishes no notice', async () => {
+  const env = await setup({ ...shell, pinned: true });
+  const { sessionId } = env.start(); await flush();
+  const state = env.owner.snapshot();
+  assert.deepEqual([state.phase, state.attempt, state.notice], ['ready-to-deliver', 1, null]);
+  assert.equal(env.stats.preparationsAtAdoption, 0, 'the surface is chosen before anything is prepared');
+  assert.deepEqual(env.stats.encodedSizes, [[100, 900]]);
+  assert.deepEqual(env.stats.draws.map(({ destination }) => destination), [
+    [0, 0, 100, 360], [0, 860, 100, 40],
+    [20, 200, 80, 320], [20, 360, 80, 320], [20, 520, 80, 320], [20, 540, 80, 320]]);
+  assert.deepEqual(env.stats.clips, [{ rule: 'evenodd', path: [[0, 0, 100, 900], [0, 0, 100, 360], [0, 860, 100, 40]] }],
+    'later tiles cannot paint over either piece of the revealed shell');
+  assert.equal(env.stats.releases, 0);
+  assert.equal(await env.owner.artifact(sessionId).text(), '1');
+  env.owner.dispose();
+});
+
+test('a panel attempt that turns unstable is retried as the visible screen and says so', async () => {
+  const env = await setup({ ...shell, unstable: 'first' });
+  const { sessionId } = env.start(); await flush();
+  const state = env.owner.snapshot();
+  assert.deepEqual([state.phase, state.attempt, state.notice], ['ready-to-deliver', 2, 'visible-screen-only']);
+  assert.equal(env.stats.releases, 1);
+  assert.equal(env.stats.reveals, 2, 'the visible screen shows the chrome again');
+  assert.deepEqual(env.stats.encodedSizes, [[100, 400]]);
+  assert.equal(await env.owner.artifact(sessionId).text(), '2');
+  assert.equal(env.stats.restores, 1);
+  env.owner.dispose();
+});
+
+test('a panel that cannot be covered or fitted is replaced by the visible screen', async (t) => {
+  for (const [name, options] of [['incomplete-coverage', { stuck: true }],
+    ['page-too-large', { panel: { ...shell.panel, max: 40000 } }]]) await t.test(name, async () => {
+    const env = await setup({ ...shell, ...options });
+    env.start(); await flush();
+    const state = env.owner.snapshot();
+    assert.deepEqual([state.phase, state.attempt, state.notice], ['ready-to-deliver', 2, 'visible-screen-only']);
+    assert.equal(env.stats.releases, 1);
+    assert.deepEqual(env.stats.encodedSizes, [[100, 400]]);
+    env.owner.dispose();
+  });
+});
+
+test('a visible screen whose chrome breaks the page is captured without it on its second attempt', async () => {
+  const env = await setup({ ...shell, pinned: true, shownFailure: 'resource-failed' });
+  const { sessionId } = env.start(); await flush();
+  const state = env.owner.snapshot();
+  assert.deepEqual([state.phase, state.attempt, state.notice], ['ready-to-deliver', 3, 'visible-screen-only']);
+  assert.equal(env.stats.releases, 1);
+  assert.equal(env.stats.reveals, 2, 'the panel attempt and the first screen attempt show the chrome');
+  assert.equal(env.stats.conceals, 2, 'the page is hidden again before each retry starts');
+  assert.deepEqual(env.stats.clips, []);
+  assert.equal(env.stats.events.filter((event) => event.endsWith(':shown')).length, 0);
+  assert.deepEqual(env.stats.encodedSizes, [[100, 400]]);
+  assert.equal(await env.owner.artifact(sessionId).text(), '3');
+  env.owner.dispose();
+});
+
+test('a screen that cannot be stitched is captured whole, with chrome, and says so', async () => {
+  const env = await setup({ viewportHeight: 400, height: 400, surface: 'screen', pinned: true });
+  const { sessionId } = env.start(); await flush();
+  const state = env.owner.snapshot();
+  assert.deepEqual([state.phase, state.attempt, state.notice], ['ready-to-deliver', 1, 'visible-screen-only']);
+  assert.equal(env.stats.releases, 0);
+  assert.deepEqual(env.stats.encodedSizes, [[100, 400]]);
+  assert.deepEqual(env.stats.draws.map(({ destination }) => destination), [[0, 0, 100, 400]]);
+  assert.equal(await env.owner.artifact(sessionId).text(), '1');
+  env.owner.dispose();
+});
+
+test('other failures in panel mode keep their own outcome, and a screen that fails twice is unstable-page', async () => {
+  const interrupted = await setup({ ...shell, workerInterrupted: true });
+  interrupted.start(); await flush();
+  assert.equal(interrupted.owner.snapshot().errorCode, 'worker-interrupted');
+  assert.equal(interrupted.stats.releases, 0);
+  const unstable = await setup({ ...shell, unstable: 'always' });
+  unstable.start(); await flush();
+  assert.deepEqual([unstable.owner.snapshot().errorCode, unstable.owner.snapshot().attempt, unstable.owner.snapshot().notice],
+    ['unstable-page', 3, null]);
+  assert.equal(unstable.stats.releases, 1);
+  assert.equal(unstable.stats.reveals, 2, 'the last attempt does not show the chrome');
+  assert.equal(unstable.stats.restores, 1);
+  assert.deepEqual(unstable.stats.encodes, []);
+});
+
+test('an ordinary page publishes no notice and retries without falling back', async () => {
+  const env = await setup({ ...tall, unstable: 'first' });
+  env.start(); await flush();
+  const state = env.owner.snapshot();
+  assert.deepEqual([state.phase, state.attempt, state.notice], ['ready-to-deliver', 2, null]);
+  assert.equal(env.stats.releases, 0);
+  env.owner.dispose();
 });

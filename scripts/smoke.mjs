@@ -653,6 +653,8 @@ try {
 
   const extensionId = new URL(serviceWorker.url()).host;
   assert.deepEqual(await serviceWorker.evaluate(() => Longform.protocol.contentFiles), contentFiles);
+  const commands = await serviceWorker.evaluate(() => chrome.commands.getAll());
+  assert.ok(commands.find(({ name }) => name === '_execute_action')?.shortcut, 'The browser kept the suggested toolbar shortcut');
   recordCheckpoint(checkpoints, 'extension.loaded', {
     extensionId,
     serviceWorkerUrl: serviceWorker.url(),

@@ -438,7 +438,10 @@ test('retry attempt guards reject prior attempt checkpoints and external results
   assert.throws(() => ctx.checkpoint(attempt), { code: 'stale-attempt' });
   ctx.checkpoint();
   assert.throws(() => ctx.publish({ attempt: 1 }), { code: 'invalid-attempt' });
-  assert.throws(() => ctx.publish({ attempt: 3 }), { code: 'invalid-attempt' });
+  assert.throws(() => ctx.publish({ attempt: 4 }), { code: 'invalid-attempt' });
+  ctx.publish({ attempt: 3 });
+  assert.equal(ctx.attempt, 3, 'a released panel leaves the visible screen two attempts');
+  assert.throws(() => ctx.publish({ attempt: 2 }), { code: 'invalid-attempt' });
   late.resolve('old tile');
   await assert.rejects(external, { code: 'stale-attempt' });
   owner.dispose();
@@ -490,4 +493,44 @@ test('null and stale disconnect before transfer cannot pause capture work', asyn
   await flush();
   assert.equal(owner.snapshot().phase, 'failed');
   assert.equal(owner.snapshot().errorCode, 'work-timeout');
+});
+
+test('a notice is checked against the protocol allowlist before any of its patch is applied', async () => {
+  const capture = deferred();
+  let ctx;
+  const { owner } = await setup((value) => { ctx = value; return capture.promise; });
+  owner.start({ destination: 'download' });
+  assert.equal(owner.snapshot().notice, null);
+  for (const notice of ['surprise', '', 42, {}]) assert.throws(() => ctx.publish({ notice }), { code: 'invalid-progress' }, String(notice));
+  assert.throws(() => ctx.publish({ attempt: 2, notice: 'surprise' }), { code: 'invalid-progress' });
+  assert.deepEqual([ctx.attempt, owner.snapshot().notice], [1, null], 'a refused patch changes nothing');
+  ctx.publish({ notice: 'visible-screen-only' });
+  assert.equal(owner.snapshot().notice, 'visible-screen-only');
+  capture.resolve(png()); await flush();
+  assert.deepEqual([owner.snapshot().phase, owner.snapshot().notice], ['ready-to-deliver', 'visible-screen-only']);
+  owner.dispose();
+});
+
+test('a new capture starts without the last notice, and recovery of a retained PNG keeps it', async () => {
+  let runs = 0;
+  const { owner } = await setup(async (ctx) => {
+    if (++runs === 1) ctx.publish({ notice: 'visible-screen-only' });
+    return png();
+  });
+  const first = owner.start({ destination: 'download' }); await flush();
+  assert.equal(owner.snapshot().notice, 'visible-screen-only');
+  owner.beginTransfer(first.sessionId, 'first'); owner.commitDelivery(first.sessionId, 'first');
+  owner.finishDelivery(first.sessionId, 'first', 'failed');
+  const recovery = owner.start({ destination: 'download' });
+  assert.deepEqual([recovery.phase, recovery.notice], ['ready-to-deliver', 'visible-screen-only']);
+  assert.equal(runs, 1, 'recovery redelivers the same PNG');
+  owner.beginTransfer(recovery.sessionId, 'second'); owner.commitDelivery(recovery.sessionId, 'second');
+  owner.finishDelivery(recovery.sessionId, 'second', 'success');
+  assert.deepEqual([owner.snapshot().phase, owner.snapshot().notice], ['completed', 'visible-screen-only']);
+  const next = owner.start({ destination: 'download' });
+  assert.equal(next.notice, null);
+  await flush();
+  assert.deepEqual([owner.snapshot().phase, owner.snapshot().notice], ['ready-to-deliver', null]);
+  assert.equal(runs, 2);
+  owner.dispose();
 });

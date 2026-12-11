@@ -9,6 +9,11 @@
     copying: Object.freeze({ phase: 'copying', text: 'Copying...' }),
     saved: Object.freeze({ phase: 'saved', text: 'Download started.' }),
     copied: Object.freeze({ phase: 'copied', text: 'Copied.' }),
+    'visible-screen-only': Object.freeze({
+      ready: 'Capture ready, visible screen only. Choose Save or Copy.',
+      saved: 'Download started. This page scrolls inside a panel, so only the visible screen was captured.',
+      copied: 'Copied. This page scrolls inside a panel, so only the visible screen was captured.',
+    }),
     'delivery-unknown': Object.freeze({ phase: 'error', text: 'Delivery may have completed. Choose Save or Copy to try again.' }),
     'reload-required': Object.freeze({ phase: 'blocked', text: 'Reload this page, then try again.' }),
     'artifact-expired': Object.freeze({ phase: 'error', text: 'Capture expired. Choose Save or Copy to capture again.' }),

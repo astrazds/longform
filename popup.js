@@ -1,15 +1,16 @@
 (() => {
-  const { protocolVersion, runtimeVersion, sessionPort } = Longform.protocol;
+  const { protocolVersion, runtimeVersion, sessionPort, notices } = Longform.protocol;
   const coded = (code) => Object.assign(new Error(code), { code });
   const busyPhases = new Set(['preparing', 'capturing', 'validating', 'restoring', 'encoding', 'transferring', 'delivering', 'cancelling']);
   const phases = new Set(['idle', ...busyPhases, 'ready-to-deliver', 'completed', 'cancelled', 'failed', 'expired']);
   const snapshotKeys = new Set(['protocolVersion', 'documentId', 'sessionId', 'sequence', 'attempt', 'phase',
-    'destination', 'section', 'sections', 'errorCode', 'canCancel', 'expiresAt', 'deliveryOutcome']);
+    'destination', 'section', 'sections', 'errorCode', 'canCancel', 'expiresAt', 'deliveryOutcome', 'notice']);
   const token = (value) => typeof value === 'string' && value.length > 0 && value.length <= 200;
   const { phrases } = Longform.clipboard;
   function view(snapshot, copyAvailable, connected, now = Date.now()) {
     const phase = snapshot?.phase || 'idle';
     const busy = busyPhases.has(phase);
+    const noted = phrases[snapshot?.notice];
     let text = '';
     let tone = '';
     if (!connected) { text = phrases[snapshot?.errorCode || 'blocked']?.text || phrases.blocked.text; tone = 'error'; }
@@ -22,9 +23,13 @@
     else if (phase === 'delivering') text = 'Delivering PNG…';
     else if (phase === 'cancelling') text = 'Cancelling…';
     else if (phase === 'cancelled') text = 'Cancelled.';
-    else if (phase === 'ready-to-deliver') text = 'Capture ready. Choose Save or Copy.';
+    else if (phase === 'ready-to-deliver') text = noted?.ready ?? 'Capture ready. Choose Save or Copy.';
     else if (phase === 'expired') text = 'Capture expired. Choose Save or Copy to capture again.';
-    else if (phase === 'completed') { text = phrases[snapshot.destination === 'download' ? 'saved' : 'copied'].text; tone = 'success'; }
+    else if (phase === 'completed') {
+      const done = snapshot.destination === 'download' ? 'saved' : 'copied';
+      text = noted?.[done] ?? phrases[done].text;
+      tone = snapshot.notice ? '' : 'success';
+    }
     else if (phase === 'failed') {
       const code = snapshot.errorCode;
       text = snapshot.deliveryOutcome === 'unknown' ? phrases['delivery-unknown'].text
@@ -70,13 +75,14 @@
           || !token(s.documentId) || s.documentId !== reply.documentId
           || s.sessionId !== reply.sessionId || !Number.isSafeInteger(s.sequence) || s.sequence < 0
           || (s.sessionId !== null && !token(s.sessionId))
-          || !Number.isInteger(s.attempt) || s.attempt < 0 || s.attempt > 2
+          || !Number.isInteger(s.attempt) || s.attempt < 0 || s.attempt > 3
           || ![null, 'download', 'clipboard'].includes(s.destination)
           || !Number.isSafeInteger(s.section) || s.section < 0
           || !Number.isSafeInteger(s.sections) || s.sections < 0 || s.section > s.sections
           || (s.expiresAt !== null && (!Number.isSafeInteger(s.expiresAt) || s.expiresAt < 0))
           || (s.errorCode !== null && (typeof s.errorCode !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(s.errorCode)))
           || ![null, 'known', 'unknown'].includes(s.deliveryOutcome)
+          || (s.notice !== null && !notices.includes(s.notice))
           || Object.keys(s).some((key) => !snapshotKeys.has(key))
           || typeof s.canCancel !== 'boolean' || (latest && (s.documentId !== latest.documentId || s.sequence < latest.sequence))) {
         disconnect(); try { port.disconnect(); } catch {} return;
@@ -231,7 +237,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       const [probe] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => {
         const runtime = globalThis.Longform;
         return Boolean(globalThis.window?.__longformContentScriptVersion
-          || (runtime && runtime.protocol?.runtimeVersion !== '2026-10-28-managed-v1'));
+          || (runtime && runtime.protocol?.runtimeVersion !== '2026-12-11-managed-v2'));
       } });
       if (probe.result) throw Object.assign(new Error('reload-required'), { code: 'reload-required' });
       await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: Longform.protocol.contentFiles });

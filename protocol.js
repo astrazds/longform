@@ -5,7 +5,7 @@
   }
   globalThis.Longform ||= {};
   const protocolVersion = 6;
-  const runtimeVersion = '2026-10-28-managed-v1';
+  const runtimeVersion = '2026-12-11-managed-v2';
   if (Longform.protocol?.runtimeVersion === runtimeVersion) return;
   if (Longform.protocol?.runtimeVersion) {
     throw Object.assign(new Error('Reload required'), { code: 'reload-required' });
@@ -58,6 +58,7 @@
     protocolVersion,
     runtimeVersion,
     sessionPort: 'longform-session:v6',
+    notices: Object.freeze(['visible-screen-only']),
     limits: Object.freeze({
       workingMemoryBytes: 512 * 1024 * 1024,
       artifactBytes: 32 * 1024 * 1024,

@@ -103,7 +103,7 @@ test('concurrent clients grant one producer and losing disconnect cannot disturb
   assert.equal(owner.snapshot().phase, 'completed');
 });
 
-for (const corruption of ['sequence', 'version', 'count', 'expiry']) {
+for (const corruption of ['sequence', 'version', 'count', 'expiry', 'notice', 'missing-notice', 'attempt']) {
   test(`client rejects ${corruption} corruption before replacing its authoritative snapshot`, async (t) => {
     const { owner, popup, links } = await sessionBridge();
     t.after(() => owner.dispose());
@@ -115,8 +115,11 @@ for (const corruption of ['sequence', 'version', 'count', 'expiry']) {
     if (corruption === 'sequence') snapshot.sequence--;
     if (corruption === 'count') snapshot.sections = -1;
     if (corruption === 'expiry') snapshot.expiresAt = 'tomorrow';
+    if (corruption === 'notice') snapshot.notice = 'surprise';
+    if (corruption === 'missing-notice') delete snapshot.notice;
+    if (corruption === 'attempt') snapshot.attempt = 4;
     links[0].postMessage({ type: 'SNAPSHOT', protocolVersion: 6,
-      runtimeVersion: corruption === 'version' ? 'old-runtime' : '2026-10-28-managed-v1',
+      runtimeVersion: corruption === 'version' ? 'old-runtime' : popup.Longform.protocol.runtimeVersion,
       documentId: snapshot.documentId, sessionId: snapshot.sessionId, requestId: 'corrupt', snapshot });
     await flush();
     assert.equal(alive, false);
@@ -124,6 +127,21 @@ for (const corruption of ['sequence', 'version', 'count', 'expiry']) {
     owner.dispose();
   });
 }
+
+test('client accepts the visible-screen notice on a third attempt and keeps the connection', async (t) => {
+  const { owner, popup, links } = await sessionBridge();
+  t.after(() => owner.dispose());
+  const client = await popup.Longform.popup.connectSession(1);
+  await client.start('download'); await flush();
+  let alive = true; client.subscribe((_, connected) => { alive = connected; });
+  const original = client.snapshot();
+  const snapshot = { ...original, sequence: original.sequence + 1, attempt: 3, notice: 'visible-screen-only' };
+  links[0].postMessage({ type: 'SNAPSHOT', protocolVersion: 6, runtimeVersion: popup.Longform.protocol.runtimeVersion,
+    documentId: snapshot.documentId, sessionId: snapshot.sessionId, requestId: 'noticed', snapshot });
+  await flush();
+  assert.equal(alive, true);
+  assert.deepEqual([client.snapshot().notice, client.snapshot().attempt], ['visible-screen-only', 3]);
+});
 
 test('a lost commit reply records unknown and rejects without repeating delivery', async (t) => {
   const { owner, popup, links } = await sessionBridge();
@@ -277,4 +295,20 @@ test('blob clipboard preserves unknown commit outcome', async () => {
     throw Object.assign(new Error('disconnected'), { code: 'delivery-unknown' });
   });
   assert.equal(result.deliveryOutcome, 'unknown');
+});
+
+test('a capture of only the visible screen says so, in a neutral tone', async () => {
+  const { popup, protocol, clipboard } = await loadRuntime(['clipboard.js', 'popup.js'], { document: { addEventListener() {} } });
+  for (const notice of protocol.notices) assert.deepEqual(Object.keys(clipboard.phrases[notice]), ['ready', 'saved', 'copied'], `${notice} has its texts`);
+  const view = (snapshot) => { const { text, tone } = popup.view(snapshot, true, true); return { text, tone }; };
+  const base = { phase: 'completed', section: 0, sections: 0, attempt: 1, canCancel: false, destination: 'download', notice: null };
+  const noted = { ...base, notice: 'visible-screen-only' };
+  const aside = 'This page scrolls inside a panel, so only the visible screen was captured.';
+  assert.deepEqual(view(base), { text: 'Download started.', tone: 'success' });
+  assert.deepEqual(view(noted), { text: `Download started. ${aside}`, tone: '' });
+  assert.deepEqual(view({ ...base, destination: 'clipboard' }), { text: 'Copied.', tone: 'success' });
+  assert.deepEqual(view({ ...noted, destination: 'clipboard' }), { text: `Copied. ${aside}`, tone: '' });
+  assert.equal(view({ ...base, phase: 'ready-to-deliver' }).text, 'Capture ready. Choose Save or Copy.');
+  assert.equal(view({ ...noted, phase: 'ready-to-deliver' }).text, 'Capture ready, visible screen only. Choose Save or Copy.');
+  assert.equal(view({ ...noted, phase: 'failed', errorCode: 'save-failed' }).text, 'Could not save this page. Try again or choose another page.');
 });

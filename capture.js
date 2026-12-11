@@ -8,6 +8,7 @@
   // broker's capture state dies with it. A third of that absorbs two late ticks.
   const WORKER_KEEPALIVE_MS = 10000;
   const revealRetryCodes = ['resource-failed', 'resource-unreadable', 'resource-timeout', 'layout-unstable', 'unstable-page'];
+  const panelFallbackCodes = [...revealRetryCodes, 'incomplete-coverage', 'page-too-large'];
   const scrollKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End', ' ', 'Spacebar']);
   let pendingNativeWork = Promise.resolve();
 
@@ -41,7 +42,10 @@
   }
   function positions(metrics) {
     const xs = geometry.getCapturePositions(metrics.pageWidth, metrics.viewportWidth, metrics.scrollLimits.maxScrollX);
-    const ys = geometry.getCapturePositions(metrics.pageHeight, metrics.viewportHeight, metrics.scrollLimits.maxScrollY);
+    const { panel } = metrics;
+    const ys = panel
+      ? geometry.getCapturePositions(panel.height + metrics.scrollLimits.maxScrollY, panel.height, metrics.scrollLimits.maxScrollY)
+      : geometry.getCapturePositions(metrics.pageHeight, metrics.viewportHeight, metrics.scrollLimits.maxScrollY);
     if (xs.length * ys.length > MAX_SECTIONS) throw coded('page-too-large');
     return ys.flatMap((y) => xs.map((x) => ({ x, y })));
   }
@@ -202,7 +206,11 @@
       // tile/encoder storage. Wait for settlement and closure of any late bitmap
       // before preparing or allocating another capture.
       await guarded(() => pendingNativeWork); checkpoint();
-      for (let attempt = 1; attempt <= 2; attempt++) {
+      let surface = await guarded(() => transaction.adoptPanel());
+      let attempts = 2;
+      let showChrome = true;
+      checkpoint();
+      for (let attempt = 1; attempt <= attempts; attempt++) {
         ctx.publish({ attempt, phase: 'preparing', section: 0, sections: 0 });
         let chromeShown = false;
         try {
@@ -221,12 +229,13 @@
           drawing.fillStyle = Longform.page.backgroundColor();
           drawing.fillRect(0, 0, canvas.width, canvas.height);
           const coverage = geometry.createCoverage(size);
+          for (const rect of geometry.panelMargins(metrics, size)) coverage.add(rect);
           ctx.publish({ phase: 'capturing', sections: planned.length, section: 0 });
           for (let section = 0; section < planned.length; section++) {
             const { x, y } = planned[section];
             await guarded(() => transaction.scrollTo(x, y)); checkpoint(attempt);
             await settleVisible(); checkpoint(attempt);
-            if (attempt === 1 && section === 0) {
+            if (section === 0 && showChrome) {
               chromeShown = true; // reveal() can fail after it has shown some elements.
               chromeShown = await guarded(() => transaction.reveal()) > 0; checkpoint(attempt);
               if (chromeShown) { await settleVisible(); checkpoint(attempt); }
@@ -248,13 +257,15 @@
               actual = observer.sample();
               if (!sameLayout(frozen, actual) || actual.scrollX !== beforeScreenshot.scrollX
                   || actual.scrollY !== beforeScreenshot.scrollY) throw coded('unstable-page');
-              const drawn = geometry.drawCapture(drawing, tile.bitmap, metrics, actual.scrollX, actual.scrollY);
-              coverage.add(drawn);
-              if (chromeShown && drawn) {
+              const drawn = metrics.panel
+                ? geometry.drawPanelCapture(drawing, tile.bitmap, metrics, actual.scrollY)
+                : [geometry.drawCapture(drawing, tile.bitmap, metrics, actual.scrollX, actual.scrollY)].filter(Boolean);
+              for (const rect of drawn) coverage.add(rect);
+              if (chromeShown && drawn.length) {
                 // Later tiles overlap this one; they must not paint over its revealed chrome.
                 drawing.beginPath();
                 drawing.rect(0, 0, canvas.width, canvas.height);
-                drawing.rect(drawn.left, drawn.top, drawn.right - drawn.left, drawn.bottom - drawn.top);
+                for (const rect of drawn) drawing.rect(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
                 drawing.clip('evenodd');
               }
             } finally { tile.close(); }
@@ -275,8 +286,16 @@
             error = coded('unstable-page');
             await guarded(() => transaction.conceal()).catch(() => {});
           }
-          if (!['unstable-page', 'layout-unstable'].includes(error?.code)) throw error;
-          if (attempt === 2) throw coded('unstable-page');
+          if (surface === 'panel' && panelFallbackCodes.includes(error?.code)) {
+            // The panel attempt disturbed the page, so the visible screen gets the two usual attempts of its own.
+            surface = await guarded(() => transaction.releasePanel()); checkpoint(attempt);
+            attempts = 3;
+            showChrome = true;
+          } else {
+            if (!['unstable-page', 'layout-unstable'].includes(error?.code)) throw error;
+            if (attempt === attempts) throw coded('unstable-page');
+            showChrome = false;
+          }
         }
       }
       await restore(); checkpoint();
@@ -288,6 +307,7 @@
       if (!(blob instanceof Blob) || blob.type !== 'image/png' || !blob.size) throw coded('encoding-failed');
       if (blob.size > limits.artifactBytes) throw coded('page-too-large');
       memoryFor(captureMetrics, blob.size);
+      if (surface === 'screen') ctx.publish({ notice: 'visible-screen-only' });
       return blob;
     } finally {
       // Restoration never checkpoints, even when preparation only partially ran.

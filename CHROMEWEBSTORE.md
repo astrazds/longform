@@ -36,6 +36,7 @@ Use the image in a design review, page audit, QA report, or another app that acc
 FEATURES
 - Captures the whole scrollable page, not only the part on screen.
 - Joins the captured sections into one PNG.
+- On an app page that scrolls inside one panel, captures the whole panel and shows the frame around it once.
 - Shows a page's top bar and sticky sidebars once, where they sit at the top of the page.
 - Hides bottom bars, chat widgets, and scrollbars so that they do not repeat down the image.
 - Opens from the toolbar or with the Alt+Shift+L keyboard shortcut.
@@ -58,6 +59,7 @@ Longform works on a page only after you click its toolbar icon or press its shor
 LIMITS
 - Browser pages such as chrome:// and edge:// pages, extension pages, and similar restricted pages cannot be captured.
 - Very large pages can exceed the browser's image size limits.
+- An app page with several scrolling panels, or with a panel that changes while Longform scrolls it, is saved as the visible screen only. The popup says so.
 - Copy depends on browser support for PNG clipboard writes and on the image size. Use Save if Copy is unavailable.
 
 SUPPORT
@@ -190,7 +192,7 @@ repository versions.
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
-| Next | Not submitted | A long page whose preparation takes more than 30 seconds no longer fails with a capture-interrupted error. The popup uses Save and Copy with one contextual status message. An early clipboard rejection waits for capture cleanup before the actions are enabled again, and clipboard-only errors leave Save available. The landing page presents one download action and three manual install steps. Longform no longer requests the `clipboardWrite` permission, so Chrome shows no permission warning at install. Top bars and sticky headers now appear once at the top of the image instead of leaving a blank band. If showing them makes the page unstable, Longform captures again without them. The Alt+Shift+L keyboard shortcut opens Longform, and you can change it on the browser's extension shortcuts page. | Draft |
+| Next | Not submitted | A long page whose preparation takes more than 30 seconds no longer fails with a capture-interrupted error. The popup uses Save and Copy with one contextual status message. An early clipboard rejection waits for capture cleanup before the actions are enabled again, and clipboard-only errors leave Save available. The landing page presents one download action and three manual install steps. Longform no longer requests the `clipboardWrite` permission, so Chrome shows no permission warning at install. Top bars and sticky headers now appear once at the top of the image instead of leaving a blank band. If showing them makes the page unstable, Longform captures again without them. The Alt+Shift+L keyboard shortcut opens Longform, and you can change it on the browser's extension shortcuts page. On an app page that scrolls inside one panel, such as a documentation viewer, Longform captures the whole panel instead of one screen. When it cannot, it saves the visible screen and the popup says so. | Draft |
 | 1.3.5 | Not submitted | Copy writes the PNG from the popup during the click, so the popup must stay open until the copy finishes. | Draft |
 | 1.3.4 | Not submitted | Simplified the release verification path. The package contents did not change. | Draft |
 

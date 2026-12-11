@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { loadContext, fakeClock, deferred, flush } from './helpers/runtime.mjs';
+import vm from 'node:vm';
+import { loadContext, loadRuntime, fakeClock, deferred, flush } from './helpers/runtime.mjs';
 
 // Keep the real owner, clipboard helper, popup renderer and gesture handler.
 // Only the DOM and extension transport/native clipboard are boundary doubles.
-async function setup(workMs = 0) {
+// `tab` holds the globals of the page the popup probes; `notice` makes the capture publish one.
+async function setup(workMs = 0, { tab = {}, notice = false } = {}) {
   const clock = fakeClock();
   const writes = [];
   const results = [];
@@ -51,11 +53,12 @@ async function setup(workMs = 0) {
     } } },
     ClipboardItem: class { constructor(data) { this.data = data; } },
     chrome: { tabs: { query: async () => [{ id: 1, url: 'https://example.test' }] },
-      scripting: { executeScript: async () => [{ result: false }] } },
+      scripting: { executeScript: async ({ func }) => [{ result: func && vm.runInNewContext(`(${func})()`, tab) }] } },
   });
-  owner = context.Longform.sessions.install({ run: async () => {
+  owner = context.Longform.sessions.install({ run: async (ctx) => {
     captures++;
     if (captures === 1) await firstWork.promise;
+    if (notice) ctx.publish({ notice: 'visible-screen-only' });
     return new Blob(['png'], { type: 'image/png' });
   }, now: clock.now, schedule: clock.schedule });
   context.Longform.popup = { ...context.Longform.popup, connectSession: async () => client };
@@ -108,3 +111,26 @@ for (const workMs of [0, 115000]) {
     env.owner.dispose();
   });
 }
+
+test('the popup says when a copied capture holds only the visible screen', async () => {
+  const env = await setup(0, { notice: true });
+  env.copy();
+  await env.finishCapture();
+  await env.writes[0].blob;
+  env.writes[0].native.resolve(); await flush();
+  assert.equal(env.elements.get('status').textContent,
+    'Copied. This page scrolls inside a panel, so only the visible screen was captured.');
+  env.owner.dispose();
+});
+
+test('a tab that still runs the previous runtime is told to reload, and one on this runtime is attached', async () => {
+  const { protocol } = await loadRuntime([]);
+  const stale = await setup(0, { tab: { Longform: { protocol: { runtimeVersion: '2026-10-28-managed-v1' } } } });
+  assert.equal(stale.elements.get('status').textContent, 'Reload this page, then try again.');
+  assert.equal(stale.elements.get('screenshotBtn').disabled, true);
+  stale.owner.dispose();
+  const current = await setup(0, { tab: { Longform: { protocol: { runtimeVersion: protocol.runtimeVersion } } } });
+  assert.equal(current.elements.get('screenshotBtn').disabled, false);
+  assert.equal(current.elements.get('status').textContent, '');
+  current.owner.dispose();
+});

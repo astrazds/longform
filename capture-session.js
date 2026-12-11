@@ -1,7 +1,7 @@
 (() => {
   globalThis.Longform ||= {};
   if (Longform.sessions) return;
-  const { protocolVersion, runtimeVersion } = Longform.protocol;
+  const { protocolVersion, runtimeVersion, notices } = Longform.protocol;
   const WORK_MS = 120000;
   const RETENTION_MS = 120000;
   const EXTERNAL_MS = Longform.protocol.limits.externalMs;
@@ -21,8 +21,10 @@
 
   /**
    * Snapshot: {protocolVersion, documentId, sessionId, sequence, attempt, phase,
-   * destination, section, sections, errorCode, canCancel, expiresAt, deliveryOutcome}.
-   * No image bytes or arbitrary exception strings are published.
+   * destination, section, sections, errorCode, canCancel, expiresAt, deliveryOutcome, notice}.
+   * No image bytes or arbitrary exception strings are published. notice is null
+   * or one of Longform.protocol.notices; a new capture starts without one and
+   * the delivery-only recovery of a retained PNG keeps it.
    * schedule(callback, milliseconds) returns a cancellation function.
    * run(ctx) MUST settle only after restoration, even when ctx.signal aborts.
    */
@@ -43,7 +45,7 @@
     let sequence = 0;
     let state = Object.freeze({ protocolVersion, documentId, sessionId: null, sequence,
       attempt: 0, phase: 'idle', destination: null, section: 0, sections: 0,
-      errorCode: null, canCancel: false, expiresAt: null, deliveryOutcome: null });
+      errorCode: null, canCancel: false, expiresAt: null, deliveryOutcome: null, notice: null });
 
     function emit(patch) {
       state = Object.freeze({ ...state, ...patch, sequence: ++sequence });
@@ -136,7 +138,7 @@
           if (!patch || (patch.phase !== undefined && !workPhases.has(patch.phase))) throw coded('invalid-progress');
           const progress = {};
           if (patch.attempt !== undefined) {
-            if (!Number.isInteger(patch.attempt) || patch.attempt < session.attempt || patch.attempt > 2) throw coded('invalid-attempt');
+            if (!Number.isInteger(patch.attempt) || patch.attempt < session.attempt || patch.attempt > 3) throw coded('invalid-attempt');
             progress.attempt = patch.attempt;
           }
           if (patch.phase !== undefined) progress.phase = patch.phase;
@@ -145,6 +147,10 @@
               if (!Number.isSafeInteger(patch[key]) || patch[key] < 0) throw coded('invalid-progress');
               progress[key] = patch[key];
             }
+          }
+          if (patch.notice !== undefined) {
+            if (!notices.includes(patch.notice)) throw coded('invalid-progress');
+            progress.notice = patch.notice;
           }
           if (progress.attempt !== undefined) session.attempt = progress.attempt;
           return emit(progress);
@@ -241,7 +247,7 @@
         resume(session);
         emit({ sessionId: session.id, attempt: 1, phase: 'preparing', destination,
           section: 0, sections: 0, errorCode: null, canCancel: true,
-          expiresAt: null, deliveryOutcome: null });
+          expiresAt: null, deliveryOutcome: null, notice: null });
         try {
           Promise.resolve(run(contextFor(session))).then(
             (blob) => settle(session, null, blob), (error) => settle(session, error));

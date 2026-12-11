@@ -313,20 +313,19 @@ async function inspectCapture(browserContext, pngPath, { checkRightEdge = false,
         markerPixels,
         markerRatio: sampledPixels ? markerPixels / sampledPixels : 0,
         rightEdgeRatio,
-        // First and last row holding the colour, rows at least half filled with it, and all matching pixels.
         colorRows: colors.map((color) => {
           const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
-          let first = -1, last = -1, band = 0, matching = 0;
+          let firstRow = -1, lastRow = -1, halfFilledRows = 0, matchingPixels = 0;
           for (let y = 0; y < canvas.height; y++) {
             let count = 0;
             for (let x = 0; x < canvas.width; x++) {
               const i = (y * canvas.width + x) * 4;
               if (color.every((channel, index) => Math.abs(channel - data[i + index]) <= 8)) count++;
             }
-            if (count) { if (first < 0) first = y; last = y; matching += count; }
-            if (count * 2 >= canvas.width) band++;
+            if (count) { if (firstRow < 0) firstRow = y; lastRow = y; matchingPixels += count; }
+            if (count * 2 >= canvas.width) halfFilledRows++;
           }
-          return { first, last, band, matching };
+          return { firstRow, lastRow, halfFilledRows, matchingPixels };
         }),
         pixelRegions: pixelRegions.map((region) => {
           const left = Math.max(0, Math.floor(region.left)); const top = Math.max(0, Math.floor(region.top));
@@ -468,19 +467,17 @@ async function runCaptureTarget({
   if (checkRightEdge && footerMarker.rightEdgeRatio < 0.9) {
     throw new Error(`Scrollbar edge was visible in ${label} capture`);
   }
-  // Pinned chrome appears once, where it sits at the top of the page, or not at all.
   const scale = footerMarker.width / pageMetrics.viewportWidth;
   const viewportRows = pageMetrics.viewportHeight * scale;
   colorChecks.forEach(({ name, expect }, index) => {
     const rows = footerMarker.colorRows[index]; const box = colorBoxes[index];
     const where = `${label} ${name}`;
-    if (expect === 'absent') return assert.equal(rows.matching, 0, `${where} is hidden in every tile`);
-    assert.ok(rows.last < viewportRows, `${where} stays inside the first screen, last row ${rows.last}`);
-    assert.ok(rows.first >= Math.floor(box.top * scale) - 1 && rows.first <= Math.ceil(box.top * scale) + 1, `${where} starts at its page position, first row ${rows.first}`);
-    if (expect === 'top') assert.ok(rows.band >= Math.floor(box.bottom * scale) - 4, `${where} is a band, ${rows.band} full rows`);
-    // The next tile overlaps the lower part of the first screen and must not cut the box short.
-    assert.ok(rows.last >= Math.floor(box.bottom * scale) - 3, `${where} is not cut short, last row ${rows.last}`);
-    assert.ok(rows.matching >= 0.95 * (box.right - box.left) * (box.bottom - box.top) * scale * scale, `${where} is complete, ${rows.matching} pixels`);
+    if (expect === 'absent') return assert.equal(rows.matchingPixels, 0, `${where} is hidden in every tile`);
+    assert.ok(rows.lastRow < viewportRows, `${where} stays inside the first screen, last row ${rows.lastRow}`);
+    assert.ok(rows.firstRow >= Math.floor(box.top * scale) - 1 && rows.firstRow <= Math.ceil(box.top * scale) + 1, `${where} starts at its page position, first row ${rows.firstRow}`);
+    if (expect === 'top') assert.ok(rows.halfFilledRows >= Math.floor(box.bottom * scale) - 4, `${where} is a band, ${rows.halfFilledRows} full rows`);
+    assert.ok(rows.lastRow >= Math.floor(box.bottom * scale) - 3, `${where} is not cut short by the next tile, last row ${rows.lastRow}`);
+    assert.ok(rows.matchingPixels >= 0.95 * (box.right - box.left) * (box.bottom - box.top) * scale * scale, `${where} is complete, ${rows.matchingPixels} pixels`);
   });
   for (const region of footerMarker.pixelRegions) assert.ok(region.matchingPixels >= 10,
     `${label} contains expected text-color pixels in interior region at ${region.top}`);
@@ -687,8 +684,7 @@ try {
     ['smooth-marquee', '/tests/fixtures/smooth-marquee.html'],
   ];
   const captureResults = [];
-  // Unique solid colours of tests/fixtures/sticky-elements.html. The header and the in-flow
-  // side rail show once in the first screen; the fixed widget and the bottom bar never show.
+  // Solid colours unique to tests/fixtures/sticky-elements.html.
   const colorChecks = { 'sticky-elements': [
     { name: 'header', selector: 'header', color: [106, 27, 154], expect: 'top' },
     { name: 'side rail', selector: '.rail', color: [0, 179, 164], expect: 'first-screen' },

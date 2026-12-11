@@ -392,8 +392,6 @@
       styleMutation(element, () => style.setProperty(property, value, 'important'));
       // Journal immediately after each successful mutation, before any further
       // page access can throw or cause reentrant cancellation.
-      // A pinned entry is hidden (shown: false) or shows its previous inline
-      // value (shown: true); value and priority always hold what we expect to read.
       const entry = { element, style, property, previous, policy, value, priority: 'important', pinned, shown: false };
       journal.push(entry);
       if (!properties.has(element)) properties.set(element, new Set());
@@ -410,7 +408,7 @@
         else if (previous.present) style.setProperty(property, previous.value, previous.priority);
         else style.removeProperty(property);
       });
-      // Journal the expected value first, as installProperty does, then read it back.
+      // Journal the expected values before the read-back, which can throw.
       entry.shown = shown;
       entry.value = shown ? previous.value : 'hidden';
       entry.priority = shown ? previous.priority : 'important';
@@ -528,7 +526,6 @@
         checkpoint(attempt);
         verifyPreparation();
       },
-      /** Shows page-top pinned elements again; the caller guarantees scroll 0,0. */
       async reveal() {
         const attempt = ctx.attempt;
         checkpoint(attempt);

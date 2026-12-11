@@ -647,7 +647,7 @@ for (const fails of [false, true]) {
   });
 }
 
-// The viewport is 800x600. Only chrome that belongs to the first screen comes back.
+// The viewport is 800x600.
 test('reveal shows page-top bars and in-flow sticky boxes and keeps other pinned elements hidden', async () => {
   const topBar = pinned('fixed', { top: 0, bottom: 60 });
   const bottomWidget = pinned('fixed', { top: 520, bottom: 580, left: 700, right: 780 });

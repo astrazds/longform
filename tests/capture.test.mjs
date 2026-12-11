@@ -11,7 +11,7 @@ async function setup(options = {}) {
   const stats = { snapshots: 0, preparations: 0, restores: 0, disposed: 0, allocations: 0,
     scrolls: [], tiles: [], draws: [], closes: 0, encodes: [], encodedSizes: [], canvases: [], requests: [], cleanupAt: null,
     events: [], clips: [], reveals: 0, conceals: 0 };
-  let shown = false; // Pinned elements are visible on the page.
+  let shown = false;
   let generation = 0;
   let scrollX = 0;
   let scrollY = 0;

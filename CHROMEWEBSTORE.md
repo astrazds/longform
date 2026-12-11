@@ -1,0 +1,227 @@
+# Chrome Web Store Listing: Longform
+
+> Last Updated: 2026-12-11
+
+This file is the single source for everything the Chrome Web Store Developer
+Dashboard asks for. Longform currently uses the
+[manual source installation](README.md#install). No version has been submitted
+to the store. A package built with `mise run package:release` is local output,
+not a published store release.
+
+## Store Listing
+
+**Extension Name** [REQUIRED]
+
+Longform
+
+The name matches `name` in `manifest.json`.
+
+**Short Description** [REQUIRED]
+
+Capture a full web page as a review-ready PNG, then save it or copy it to the clipboard
+
+The store reads this text from `description` in `manifest.json`. It is 87 of
+132 characters. Change it there.
+
+**Detailed Description** [REQUIRED]
+
+The store shows this field as plain text and does not render Markdown. Paste
+the block as it is.
+
+```text
+Longform captures a full scrollable web page as one PNG that you can save or copy.
+
+Use the image in a design review, page audit, QA report, or another app that accepts images. No account is required.
+
+FEATURES
+- Captures the whole scrollable page, not only the part on screen.
+- Joins the captured sections into one PNG.
+- Hides fixed headers, sticky bars, and scrollbars during capture so that they do not repeat down the image.
+- Saves a timestamped PNG to your downloads.
+- Copies the PNG to the clipboard when the browser supports it.
+- Gives short recovery instructions for unsupported pages, clipboard failures, and pages that are too large or cannot be captured completely.
+
+HOW TO USE
+1. Open a regular web page.
+2. Click the Longform toolbar icon.
+3. Choose "Save" or "Copy".
+4. Keep the popup open until it says "Download started." or "Copied."
+
+PRIVACY
+Longform does not collect, transmit, sell, or remotely store page content, URLs, screenshots, browsing history, analytics events, or clipboard contents. Captures are created locally in your browser and go only where you choose to save, copy, paste, or upload them.
+
+PERMISSIONS
+Longform works on a page only after you click its toolbar icon. It has no access to your sites in advance. Chrome warns at install that Longform can change what you copy and paste. Longform writes to your clipboard only when you choose Copy, and it never reads your clipboard.
+
+LIMITS
+- Browser pages such as chrome:// and edge:// pages, extension pages, and similar restricted pages cannot be captured.
+- Very large pages can exceed the browser's image size limits.
+- Copy depends on browser support for PNG clipboard writes and on the image size. Use Save if Copy is unavailable.
+
+SUPPORT
+Report a problem or suggest an improvement at https://github.com/astrazds/longform/issues
+```
+
+**Category** [REQUIRED]
+
+Productivity
+
+**Single Purpose** [REQUIRED]
+
+Capture the current web page as one full-page PNG, then save it locally or copy it to the clipboard.
+
+**Primary Language** [REQUIRED]
+
+English
+
+## Graphics & Assets
+
+| Asset | Dimensions | Status | Filename |
+|-------|-----------|--------|----------|
+| Store Icon [REQUIRED] | 128×128 PNG | ✅ Ready | `icons/icon128.png` |
+| Screenshot 1 [REQUIRED] | 1280×800 | 🟡 Needs update | `webstore/assets/screenshot-artifact-1280x800.png` |
+| Screenshot 2 [RECOMMENDED] | 1280×800 | 🟡 Needs update | `webstore/assets/screenshot-landing-1280x800.png` |
+| Screenshot 3 [RECOMMENDED] | 1280×800 or 640×400 | ⬜ Not created | |
+| Screenshot 4 | 1280×800 or 640×400 | ⬜ Not created | |
+| Screenshot 5 | 1280×800 or 640×400 | ⬜ Not created | |
+| Small Promo Tile [RECOMMENDED] | 440×280 | 🟡 Needs update | `webstore/assets/promo-small-440x280.png` |
+| Marquee Promo Tile | 1400×560 | 🟡 Needs update | `webstore/assets/promo-marquee-1400x560.png` |
+
+### Screenshot Notes
+
+The four files in `webstore/assets/` are historical marketing drafts. They show
+an earlier popup with different button labels and an earlier landing page.
+Replace them before a submission. The store asks for screenshots of the current
+version, with square corners and no padding.
+
+Capture these screenshots from the current build:
+
+1. The popup at rest on a long article page, with both actions visible.
+2. The popup during a capture, with the section count and the cancel action.
+3. The saved PNG next to the page it came from.
+
+The current UI references are [the popup](docs/screenshots/popup.png),
+[the desktop landing page](docs/screenshots/landing-desktop.png), and
+[the mobile landing page in dark mode](docs/screenshots/landing-mobile-dark.png).
+They document the app and are not store-submission assets. Do not submit the
+mobile image. It shows the website, not the extension.
+
+## Permissions Justification
+
+| Permission | Type | Justification |
+|------------|------|---------------|
+| `activeTab` | permissions | Lets Longform access the current tab only after the user interacts with the extension, so it can capture the page the user selected. |
+| `scripting` | permissions | Lets Longform inject the capture script into the current page to measure, scroll, capture, and stitch the page. |
+| `clipboardWrite` | permissions | Lets Longform copy the generated PNG to the user's local clipboard when requested. |
+
+Longform requests no host permissions. `clipboardWrite` is the only permission
+that shows an install warning.
+
+**Remote code**: No. Longform does not load or execute remote code.
+
+## Privacy & Data Use
+
+### Data Collection
+
+**Does the extension collect user data?** No
+
+Longform does not collect user data. Page content is processed locally only to
+create the user-requested PNG artifact. The extension does not transmit page
+content, URLs, captures, browsing history, analytics, or clipboard data to the
+developer or any third party.
+
+No data type in the dashboard's disclosure form applies. Leave every box
+unchecked.
+
+This answer was checked against the code on 2026-12-11. The extension has no
+host permissions, uses no storage API, and sends nothing to a server of its
+own. It makes two kinds of request. It decodes each screenshot from a local
+`data:` URL. It also requests the background images that the page already
+displays, to learn when they have loaded.
+
+### Data Use Certification
+
+- [x] Data is NOT sold to third parties
+- [x] Data is NOT used for purposes unrelated to the extension's core functionality
+- [x] Data is NOT used for creditworthiness or lending purposes
+
+## Privacy Policy
+
+**Privacy Policy URL** [REQUIRED]
+
+https://astrazds.github.io/longform/privacy.html
+
+The page was live on 2026-12-11. Its source is `privacy.html`, and `PRIVACY.md`
+carries the same policy. Both list the permissions in `manifest.json`. Update
+all three together.
+
+## Distribution
+
+**Visibility**: Not decided
+
+**Regions**: Not decided
+
+## Developer Info
+
+**Publisher Name** [REQUIRED]
+
+Not set.
+
+**Contact Email** [REQUIRED]
+
+Not set. The store shows this address publicly, and Google sends policy notices
+to it. Use an address that someone reads.
+
+**Support URL / Email** [RECOMMENDED]
+
+https://github.com/astrazds/longform/issues
+
+**Homepage URL** [RECOMMENDED]
+
+https://astrazds.github.io/longform/
+
+## Version History
+
+No version has been submitted to the Chrome Web Store. The rows record
+repository versions.
+
+| Version | Date | Changes | Status |
+|---------|------|---------|--------|
+| Next | Not submitted | A long page whose preparation takes more than 30 seconds no longer fails with a capture-interrupted error. The popup uses Save and Copy with one contextual status message. An early clipboard rejection waits for capture cleanup before the actions are enabled again, and clipboard-only errors leave Save available. The landing page presents one download action and three manual install steps. | Draft |
+| 1.3.5 | Not submitted | Copy writes the PNG from the popup during the click, so the popup must stay open until the copy finishes. | Draft |
+| 1.3.4 | Not submitted | Simplified the release verification path. The package contents did not change. | Draft |
+
+## Review Notes
+
+### Test instructions
+
+1. Install the submitted package. For a local test, use the unpacked output
+   from `mise run package:release` as described in
+   [CONTRIBUTING.md](CONTRIBUTING.md#build-a-package).
+2. Open a normal `https://` page with vertical scrolling.
+3. Click the Longform toolbar icon.
+4. Confirm the popup shows **Full-page screenshot**, **Save**, and **Copy**.
+   On a supported page with clipboard support, the status is empty at rest.
+5. Click **Save**. Confirm both buttons stay disabled during capture, the PNG
+   downloads, and the popup reports **Download started.** Check the image and restored
+   page scroll position.
+6. Reopen the popup and click **Copy** on a supported browser. Keep the popup
+   open until **Copied.**, then paste into an app that accepts PNG images.
+7. Open `chrome://extensions` and reopen Longform. Confirm both actions are
+   disabled and the status reads **Open a regular web page, then try again.**
+
+No account, credentials, payment, backend, or external service is required.
+
+### Known Issues / Limitations
+
+- The publisher name, contact email, visibility, and regions are not set.
+- The screenshots and promo tiles show an earlier interface.
+- `version` in `manifest.json` is still 1.3.5, although the code has changed
+  since that version. Choose the version for the first submission. Every later
+  upload needs a higher version.
+- The package is built from an allowlist in `scripts/extension-files.mjs`, so
+  this file, the tests, and the docs never enter the ZIP.
+
+### Rejection History
+
+None.

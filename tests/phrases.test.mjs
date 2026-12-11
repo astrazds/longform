@@ -12,6 +12,11 @@ function boldSpans(text) {
     .map((match) => match[1].replace(/\s+/g, ' ').trim());
 }
 
+function quotedSpans(text) {
+  return [...flatten(text).matchAll(/"([^"]+)"/g)]
+    .map((match) => match[1].replace(/\s+/g, ' ').trim());
+}
+
 function strongSpans(text) {
   return [...flatten(text).matchAll(/<strong>([^<]+)<\/strong>/gi)]
     .map((match) => match[1].replace(/\s+/g, ' ').trim());
@@ -53,7 +58,7 @@ test('current popup labels are in the phrase table', async () => {
   const design = await read('docs/design.md');
   const privacyHtml = await read('privacy.html');
   const index = await read('index.html');
-  const listing = await read('webstore/listing.md');
+  const store = await read('CHROMEWEBSTORE.md');
   const privacyParagraphStart = privacyHtml.indexOf('<p>When you open Longform');
   const useNoteStart = index.indexOf('class="use-note"');
   const spans = [
@@ -63,7 +68,9 @@ test('current popup labels are in the phrase table', async () => {
     ...boldSpans(await read('PRIVACY.md')),
     ...strongSpans(privacyHtml.slice(privacyParagraphStart, privacyHtml.indexOf('</p>', privacyParagraphStart))),
     ...strongSpans(index.slice(useNoteStart, index.indexOf('</p>', useNoteStart))),
-    ...boldSpans(listing.slice(0, listing.indexOf('## Historical version notes'))),
+    // The store shows the description as plain text, so it quotes labels.
+    ...quotedSpans(between(store, '**Detailed Description**', '**Category**')),
+    ...boldSpans(between(store, '### Test instructions', '### Known Issues / Limitations')),
   ];
 
   assert.ok(spans.length > 0);

@@ -37,7 +37,9 @@ Cancel is keyboard reachable and at least 44px high. It disables during cleanup
 and disappears after cancellation or delivery commit; focus returns to an
 available action. Reopening an in-progress capture reconnects to the same
 session. A retained result says “Capture ready. Choose Save or Copy.” Delivery
-feedback is exactly **Download started.** or **Copied.** Unknown delivery is an
+feedback is exactly **Download started.** or **Copied.** When the PNG holds only
+the visible screen of a page that scrolls inside a panel, each of these three
+messages says so, and the delivery message has no success color. Unknown delivery is an
 error with an explicit retry choice, never a success or cancellation claim.
 
 The automated checks verify live-region attributes and announcement timing,

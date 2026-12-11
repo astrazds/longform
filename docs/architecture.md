@@ -34,7 +34,10 @@ The normal progression is preparing, capturing, validating, restoring, encoding,
 ready-to-deliver, transferring, delivering, completed. Cancellation and failure
 also restore the page before enabling reuse. Cleanup failure blocks reuse and
 asks for a reload. Snapshots contain safe phase/count/code data, never image
-bytes, page text or URLs.
+bytes, page text or URLs. A snapshot's `notice` is null or a code from
+`Longform.protocol.notices`. `visible-screen-only` marks a PNG that holds one
+screen of a page that scrolls inside a panel. A new capture clears the notice,
+and redelivery of a retained PNG keeps it.
 
 One transaction journals each temporary property and its priority immediately
 after mutation. It hides fixed/sticky elements and root scrollbars, disables
@@ -58,18 +61,57 @@ safely while preserving newer site declarations. Cleanup verifies original
 coordinates before restoring scroll policies, allowing live shrinkage and half
 a device pixel of rounding; a mismatch blocks output and reuse.
 
+Before the first preparation, `adoptPanel()` chooses the surface that the
+capture scrolls, and the transaction owns that choice. The surface is `none`
+for a document that scrolls at the root, `panel` when `innerScrollers()` finds
+exactly one element that can be stitched, and `screen` otherwise. An element
+can be stitched when its padding box is unscaled, lies inside the viewport and
+inside every ancestor that clips it, and neither it nor the viewport has
+sideways overflow that the user can scroll to. The observer repeats that check
+at every measurement and raises `layout-unstable` when it fails.
+
+An adopted panel gets the root's scroll policies and `scrollbar-width: none`,
+all journaled. From then on `scrollTo()` moves the panel, and metrics describe
+the viewport plus the panel's scroll range and carry the panel's padding box.
+`scrollTo()` raises `layout-unstable` when the panel does not reach the
+planned position. A panel that lays out in reverse never does, because it
+scrolls below zero.
+`prepare()` leaves pinned ancestors of the panel visible. It also hides, as a
+pinned entry, each absolutely positioned box that lies over the panel and does
+not scroll with it, because that box would repeat in every strip. A box
+scrolls with the panel when the panel contains its containing block. On the
+`panel` surface `reveal()` also shows fixed elements that do not overlap the
+panel. `releasePanel()` changes the surface to `screen` and puts the panel's
+scroll position back. On the `screen` surface the page measures as one
+viewport, `scrollTo()` moves nothing, and `reveal()` shows every pinned entry.
+Cleanup verifies the panel's scroll position as it verifies the root's.
+
 ## Capture and validation
 
 The engine traverses the finite root scroll surface first, waiting for visible
 images, CSS backgrounds and two stable layout samples 150ms apart.
 Clipped descendants do not inflate root bounds. Root horizontal overflow and
-fractional device pixels are supported; nested scrollers, virtualized lists,
-infinite feeds and iframe interiors are outside this traversal.
+fractional device pixels are supported; virtualized lists, infinite feeds and
+iframe interiors are outside this traversal. An adopted panel is the only
+nested scroller that is traversed.
 
 Capture freezes geometry and resource generation, then draws real screenshots
 at the actual scroll coordinates. Coverage is the exact union of integer output
 rectangles: any interior or edge gap rejects the PNG. Layout changes allow one
 complete retry within the original budget. Restoration precedes encoding.
+
+In a panel capture the origin tile supplies the whole first screen. Rows above
+the panel's bottom edge stay at the top, and rows under that edge are drawn
+after the panel's scroll range. Each later tile contributes only the panel box.
+Its first source row is rounded inward, so that no frame pixel enters the
+content. The columns beside the panel under the first screen are never
+captured. They keep the background fill and enter the coverage union as declared
+blanks, so the exact-coverage rule still decides. A panel attempt that fails
+with a layout, resource, coverage or size code releases the panel. Scrolling
+the panel can leave the page changing, so the visible screen then gets the two
+usual attempts of its own, and a session can reach attempt 3. The first of
+them shows every pinned element, and the second shows none. A capture of the
+`screen` surface publishes `visible-screen-only`.
 
 The broker authenticates the browser sender's tab, window, frame and document.
 It serializes screenshots, spaces them at least 600ms apart, checks the active
@@ -152,7 +194,7 @@ these into short recovery instructions. No diagnostics are sent to a server.
 
 ## Verification
 
-`mise run check` runs units, eight original browser fixtures, popup checks,
+`mise run check` runs units, ten browser fixture captures, popup checks,
 adverse reliability scenarios and packaged release checks. `--popup` runs the
 popup subset; `node scripts/smoke.mjs --reliability` runs the reliability subset.
 `LONGFORM_RELIABILITY_CASE` is a local regex filter for focused diagnosis; unset

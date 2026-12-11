@@ -19,7 +19,8 @@ or image editor.
 
 The popup is quiet when ready and Copy is available. During capture, both
 buttons are disabled and one status message reports progress. Success is
-**Download started.** or **Copied.**
+**Download started.** or **Copied.** When the PNG holds only the visible screen
+of a page that scrolls inside a panel, the message adds that fact.
 Errors give a short recovery instruction. Unsupported pages disable both
 actions; unsupported clipboard writes leave Save available.
 
@@ -29,11 +30,13 @@ Longform works on regular `http://` and `https://` pages in Chrome and other
 Chromium-based browsers. Browser settings, extension pages, and other
 restricted pages cannot be captured.
 
-The extension scrolls the document and combines viewport screenshots. Fixed
-and sticky elements and root scrollbars are temporarily hidden during
-capture, except that top bars and in-flow sticky elements appear once in the
-first screen of the PNG. The original scroll position and temporary inline styles are
-restored when capture finishes or fails.
+The extension scrolls the document and combines viewport screenshots. When
+the document cannot scroll and one panel scrolls the content, the extension
+scrolls that panel instead. Fixed and sticky elements, root scrollbars and the
+panel's scrollbar are temporarily hidden during capture, except that top bars
+and in-flow sticky elements appear once in the first screen of the PNG. The
+original scroll positions and temporary inline styles are restored when capture
+finishes or fails.
 
 The engine rejects captures that exceed its canvas limits or fail its scroll
 coverage check. This does not guarantee pixel-perfect output for every
@@ -47,8 +50,8 @@ browser PNG clipboard support. **Download started.** confirms the browser
 handoff, not that a file reached disk.
 
 Capture supports ordinary documents with a finite root scroll surface and
-horizontal overflow. It does not traverse nested scrollers, virtualized lists,
-infinite feeds or iframe interiors. Fixed/sticky elements are shown only once,
+horizontal overflow. It does not traverse virtualized lists, infinite feeds or
+iframe interiors. Fixed/sticky elements are shown only once,
 where they sit at the top of the page: bars in the top half of the screen and
 sticky elements that are not anchored to the bottom. Every other pinned element
 stays deliberately absent. If showing them makes the page unstable, the retry
@@ -56,8 +59,35 @@ captures without them. CSS animations and transitions pause temporarily, while
 page JavaScript, video and canvas updates can continue. There is no atomic
 snapshot guarantee for a changing application.
 
+A page whose document cannot scroll vertically is treated as an app shell.
+Longform looks for elements with `overflow-y` of `auto` or `scroll`, at least
+50px of vertical overflow, and at least half the viewport in each direction.
+When there is exactly one such panel, the panel is fully on screen and
+unscaled, and neither the panel nor the document scrolls sideways, Longform
+stitches the panel. The PNG is one viewport wide and
+as tall as the viewport plus the panel's scroll range. The first screen appears
+as it is. Later panel content continues below it, the part of the frame under
+the panel moves to the end, and the columns beside the panel stay blank in
+between. Fixed elements beside the panel appear once, with the first screen.
+An absolutely positioned box that lies over the panel and does not scroll with
+it is treated like a fixed element. It appears once when it sits in the top
+half of the first screen, and it is hidden otherwise.
+
+When the page has several such panels, when the panel cannot be stitched or
+scrolls in reverse, or when the panel capture changes layout, loses coverage, exceeds a size limit or
+waits on a resource that fails, Longform captures the visible screen instead.
+That PNG is exactly one viewport, at the scroll position the page had. Pinned
+elements are shown, unless showing them makes the page unstable. Success
+then reads "Download started. This page scrolls inside
+a panel, so only the visible screen was captured." or the Copy equivalent.
+
+Panels inside shadow trees or iframes are not detected, and other nested
+scrollers are not traversed. A background that does not scroll with the panel
+repeats down the PNG.
+
 Capture has a 120-second active-work deadline, 10-second external-operation
-limits, and one complete retry for page changes. Missing interior or edge
+limits, and one complete retry for page changes. A panel capture that falls
+back to the visible screen may retry that screen once more. Missing interior or edge
 coverage, unstable content and stalled resources fail with a recovery action.
 Switching tabs or user scrolling can interrupt the session; Longform does not
 switch the tab back or suppress the user's input.

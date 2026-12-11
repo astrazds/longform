@@ -48,7 +48,9 @@ Change the shortcut at `chrome://extensions/shortcuts`.
 The popup reports progress and offers Cancel until delivery commits. Both
 actions stay disabled while capture is running. The page returns to its original
 scroll position after cleanup. **Download started.** means the browser accepted
-the download handoff; **Copied.** means the clipboard write succeeded.
+the download handoff; **Copied.** means the clipboard write succeeded. If
+Longform captured only the visible screen of a page that scrolls inside a
+panel, the same message says so.
 
 If you close the popup, reopen it to see progress. A finished capture stays in
 document memory for two minutes: choose Save or Copy to deliver it without
@@ -61,8 +63,14 @@ unknown, it may already have completed; Longform never silently repeats it.
 - Longform captures regular `http://` and `https://` pages. Browser settings,
   extension pages, and other restricted pages cannot be captured.
 - Capture follows a finite root document, including horizontal overflow. It
-  does not traverse nested scrollers, virtualized lists, infinite feeds or iframe
-  interiors.
+  does not traverse virtualized lists, infinite feeds or iframe interiors.
+- On an app page that does not scroll as a whole, Longform captures the one
+  panel that scrolls the content. The frame around the panel appears once: the
+  parts above and beside the panel at the top of the PNG, and the part under
+  the panel at the end. A box that floats over the panel is treated like a
+  fixed element. If the page has several such panels, or Longform cannot
+  capture the panel completely, it saves the visible screen and the popup says
+  so. Other nested scrollers are not traversed.
 - Fixed and sticky elements are temporarily hidden during capture so they do
   not repeat down the PNG. Top bars and in-flow sticky elements appear once,
   where they sit when the page is at the top; other pinned elements, such as
@@ -70,7 +78,8 @@ unknown, it may already have completed; Longform never silently repeats it.
   unstable, the retry captures without them. All are restored afterward.
 - Very large pages can exceed the image-size limits. Longform reports a
   failure if the page is too large or it detects incomplete scroll coverage.
-- Capture allows one retry for a changed page, with 120 seconds of active work
+- Capture allows one retry for a changed page, and one more after a panel
+  capture falls back to the visible screen, with 120 seconds of active work
   and a 10-second limit per external operation. Scrolling, switching tabs or a
   stalled resource can interrupt capture. CSS animations pause temporarily;
   video, canvas and page scripts can keep changing.

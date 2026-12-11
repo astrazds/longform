@@ -11,7 +11,7 @@ Run every command from the repository root.
 
 ## Launch
 
-The extension loads from the repository root. There is no build. The manifest must list `activeTab`, `scripting`, and `clipboardWrite`, and it must not list host permissions.
+The extension loads from the repository root. There is no build. The manifest must list `activeTab` and `scripting`, and it must not list host permissions.
 
 ```bash
 mise install

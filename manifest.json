@@ -7,8 +7,7 @@
   "homepage_url": "https://astrazds.github.io/longform/",
   "permissions": [
     "activeTab",
-    "scripting",
-    "clipboardWrite"
+    "scripting"
   ],
   "action": {
     "default_title": "Longform - Capture, save, or copy the current page as a PNG",

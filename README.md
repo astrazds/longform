@@ -80,7 +80,7 @@ Longform has no backend, analytics, advertising, telemetry, or remote code.
 It does not send captures, page content, browsing history, or clipboard data
 to the developer. You control where you share a saved or copied image.
 
-The extension requests `activeTab`, `scripting`, and `clipboardWrite`.
+The extension requests `activeTab` and `scripting`.
 It does not request persistent access to all websites. Read the
 [privacy policy](PRIVACY.md) for the permission and data details.
 

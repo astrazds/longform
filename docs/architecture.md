@@ -122,6 +122,8 @@ bytes. The receiver validates order, length, digest and PNG data. Only the popup
 creates a screenshot download URL and clicks the download anchor, so page DOM
 listeners cannot fetch the screenshot or cancel Save. Copy starts the clipboard
 write during the popup gesture and resolves its PNG promise after transfer.
+A write that starts inside the click needs no `clipboardWrite` permission, so
+the manifest does not request one.
 
 Cancel remains available through transfer. The commit immediately before the
 download handoff or clipboard promise resolution ends cancellation. A lost
@@ -160,7 +162,7 @@ The automated copy adds host access and `tabs` to let automation initiate
 captures. Programmatic `chrome.action.openPopup()` exercises the real popup
 document and adapters, but does not prove the production `activeTab` gesture.
 The release check verifies allowlisted archive bytes and loads the unchanged
-manifest with only `activeTab`, `scripting`, `clipboardWrite`.
+manifest with only `activeTab` and `scripting`.
 
 Actual toolbar Save, Copy, Cancel, reopen, retained recovery, blocked-page and
 hostile-page checks under that manifest must be recorded separately in Chrome

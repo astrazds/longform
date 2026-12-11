@@ -51,7 +51,7 @@ PRIVACY
 Longform does not collect, transmit, sell, or remotely store page content, URLs, screenshots, browsing history, analytics events, or clipboard contents. Captures are created locally in your browser and go only where you choose to save, copy, paste, or upload them.
 
 PERMISSIONS
-Longform works on a page only after you click its toolbar icon. It has no access to your sites in advance. Chrome warns at install that Longform can change what you copy and paste. Longform writes to your clipboard only when you choose Copy, and it never reads your clipboard.
+Longform works on a page only after you click its toolbar icon. It has no access to your sites in advance. It writes to your clipboard only when you choose Copy, and it never reads your clipboard.
 
 LIMITS
 - Browser pages such as chrome:// and edge:// pages, extension pages, and similar restricted pages cannot be captured.
@@ -112,10 +112,10 @@ mobile image. It shows the website, not the extension.
 |------------|------|---------------|
 | `activeTab` | permissions | Lets Longform access the current tab only after the user interacts with the extension, so it can capture the page the user selected. |
 | `scripting` | permissions | Lets Longform inject the capture script into the current page to measure, scroll, capture, and stitch the page. |
-| `clipboardWrite` | permissions | Lets Longform copy the generated PNG to the user's local clipboard when requested. |
 
-Longform requests no host permissions. `clipboardWrite` is the only permission
-that shows an install warning.
+Longform requests no host permissions. Neither permission shows an install
+warning. Copy needs no permission, because the popup starts the clipboard write
+inside the user's click.
 
 **Remote code**: No. Longform does not load or execute remote code.
 
@@ -188,7 +188,7 @@ repository versions.
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
-| Next | Not submitted | A long page whose preparation takes more than 30 seconds no longer fails with a capture-interrupted error. The popup uses Save and Copy with one contextual status message. An early clipboard rejection waits for capture cleanup before the actions are enabled again, and clipboard-only errors leave Save available. The landing page presents one download action and three manual install steps. | Draft |
+| Next | Not submitted | A long page whose preparation takes more than 30 seconds no longer fails with a capture-interrupted error. The popup uses Save and Copy with one contextual status message. An early clipboard rejection waits for capture cleanup before the actions are enabled again, and clipboard-only errors leave Save available. The landing page presents one download action and three manual install steps. Longform no longer requests the `clipboardWrite` permission, so Chrome shows no permission warning at install. | Draft |
 | 1.3.5 | Not submitted | Copy writes the PNG from the popup during the click, so the popup must stay open until the copy finishes. | Draft |
 | 1.3.4 | Not submitted | Simplified the release verification path. The package contents did not change. | Draft |
 

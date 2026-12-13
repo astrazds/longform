@@ -38,7 +38,7 @@ The tasks support narrower checks during development.
 | --- | --- |
 | `mise run test:unit` | Geometry, PNG payloads, clipboard timing, and content-listener reinjection |
 | `mise run test:popup` | Actual popup document under test host grants: PNG delivery, recovery, restoration and accessibility states |
-| `mise run test:browser` | Eleven fixture captures, popup checks and adverse reliability scenarios |
+| `mise run test:browser` | Twelve fixture captures, popup checks and adverse reliability scenarios |
 | `mise run test:live` | Opt-in network panel of 12 public sites; not part of `check` (see [screenshot rubric](docs/screenshot-rubric.md)) |
 | `mise run test:release` | Package contents and the packaged popup on a restricted page |
 | `mise run check` | Unit, browser, and release checks in sequence |
@@ -60,7 +60,7 @@ unset it before the full check. The harness runs real isolated-world modules,
 real PNGs, local hostile/resource fixtures, a native worker stop and persisted
 BFCache restoration. Its hooks and widened permissions exist only in the
 temporary test bundle. Preserve a baseline report outside `artifacts/smoke/` at
-`artifacts/baseline/chrome-baseline.json` to record all eight fixture durations
+`artifacts/baseline/chrome-baseline.json` to record all nine fixture durations
 and conservative memory comparisons. These estimates are not measured browser RSS.
 
 On Windows set `CHROMIUM_EXECUTABLE` to a working Chrome/Chromium executable

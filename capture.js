@@ -54,7 +54,7 @@
       .every((key) => left[key] === right[key]) && right.visibleResourcesReady;
   }
 
-  /** One original transaction, at most two complete capture attempts. Returns
+  /** One original transaction, at most three complete capture attempts. Returns
    * a PNG only after validation and unconditional restoration have succeeded.
    * @param {object} ctx Managed SessionContext supplied by sessions.install.
    * @returns {Promise<Blob>}

@@ -197,7 +197,7 @@ these into short recovery instructions. No diagnostics are sent to a server.
 
 ## Verification
 
-`mise run check` runs units, eleven browser fixture captures, popup checks,
+`mise run check` runs units, twelve browser fixture captures, popup checks,
 adverse reliability scenarios and packaged release checks. `--popup` runs the
 popup subset; `node scripts/smoke.mjs --reliability` runs the reliability subset.
 `LONGFORM_RELIABILITY_CASE` is a local regex filter for focused diagnosis; unset
